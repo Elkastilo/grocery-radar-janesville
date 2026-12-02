@@ -4440,7 +4440,7 @@ function renderCategoryUrlPreview(data) {
     </article>`;
   }).join("");
   preview.innerHTML = `
-    <form class="importer-results" data-category-import-form>
+    <form class="importer-results" data-category-import-form novalidate>
       <header class="importer-results-header"><div><p class="importer-eyebrow">${escapeHtml(category.retailer?.retailer_name || "Retailer not recognized")}</p><h4>Found ${Number(category.detected_count || 0)} products on this page</h4><p>Review and select the items you want to import.</p><p class="importer-adapter-summary">${escapeHtml(category.adapter_label || titleCase(category.adapter || "generic"))} adapter · ${escapeHtml(titleCase(category.page_type || "listing"))} · ${Number(category.priced_count || 0)} with prices</p></div><div class="importer-location-controls"><label><span>Grocery Radar store</span><select name="store_id">${storeOptionsWithEmpty(category.retailer?.recognized ? "Select exact store" : "Retailer not recognized", category.retailer?.store_id)}</select></label><label><span>Price location</span><select name="price_location_confidence"><option value="unknown" ${locationValue === "unknown" ? "selected" : ""}>Unknown</option><option value="likely_janesville" ${locationValue === "likely_janesville" ? "selected" : ""}>Likely Janesville</option><option value="confirmed_janesville" ${locationValue === "confirmed_janesville" ? "selected" : ""}>Confirmed Janesville — admin verified</option></select></label></div></header>
       <div class="importer-location-note"><strong>${locationValue === "confirmed_janesville" || locationValue === "confirmed_store_source" ? "Location confirmed." : "Location check required."}</strong> ${escapeHtml(category.location?.evidence || "This listing did not establish an exact store.")}</div>
       ${(category.warnings || []).length ? `<details class="importer-page-warnings"><summary>${category.warnings.length} page note${category.warnings.length === 1 ? "" : "s"}</summary>${category.warnings.map((warning) => `<p>⚠ ${escapeHtml(warning)}</p>`).join("")}</details>` : ""}
@@ -4463,7 +4463,7 @@ function renderCategoryUrlPreview(data) {
     preview.querySelectorAll("[data-needs-details-count]").forEach((node) => { node.textContent = String(needsDetails); });
     preview.querySelectorAll("[data-duplicate-count]").forEach((node) => { node.textContent = String(duplicates); });
     preview.querySelectorAll("[data-image-ready-count]").forEach((node) => { node.textContent = String(imagesReady); });
-    preview.querySelectorAll("[data-import-save-top],[data-import-save-bottom]").forEach((button) => { button.disabled = ready === 0; button.textContent = ready ? `Approve ${ready} ready` : "Approve selected"; });
+    preview.querySelectorAll("[data-import-save-top],[data-import-save-bottom]").forEach((button) => { button.disabled = ready === 0 || button.closest("[data-category-import-form]")?.dataset.batchApproving === "true"; button.textContent = ready ? `Approve ${ready} ready` : "Approve selected"; });
     preview.querySelectorAll("[data-category-product]").forEach((card) => card.classList.toggle("is-selected", !card.classList.contains("is-approved") && Boolean(card.querySelector('input[name="selected"]')?.checked)));
   };
   preview.querySelector("[data-category-select-all]")?.addEventListener("click", () => { preview.querySelectorAll('[data-category-product] input[name="selected"]').forEach((input) => { if (!input.disabled && !input.closest("[data-category-product]")?.classList.contains("is-approved")) input.checked = true; }); if (category.adapter === "aldi" && preview.querySelector('.importer-location-controls select[name="price_location_confidence"]')?.value === "confirmed_janesville") preview.querySelector('.importer-location-controls select[name="price_location_confidence"]').dispatchEvent(new Event("change")); else updateSummary(); });
@@ -4892,6 +4892,7 @@ async function saveCategoryUrlImports(event) {
   const selectedCards = [...form.querySelectorAll("[data-category-product]")].filter((card) => card.querySelector('input[name="selected"]')?.checked && !card.classList.contains("is-approved"));
   const message = urlParserContent.querySelector("[data-product-url-message]");
   if (!selectedCards.length) { setMessage(message, "Select at least one unapproved product.", "warning"); return; }
+  if (form.dataset.batchApproving === "true") return;
   const readyCards = selectedCards.filter((card) => importerRowReadiness(card).ready);
   const incomplete = selectedCards.filter((card) => !readyCards.includes(card));
   if (!readyCards.length) { setMessage(message, `${incomplete.length} selected product${incomplete.length === 1 ? " needs" : "s need"} required details before approval.`, "warning"); return; }
@@ -4902,6 +4903,7 @@ async function saveCategoryUrlImports(event) {
   const progress = form.querySelector("[data-import-progress]");
   const progressText = form.querySelector("[data-import-progress-text]");
   const buttons = form.querySelectorAll('[type="submit"]');
+  form.dataset.batchApproving = "true";
   buttons.forEach((button) => { button.disabled = true; });
   if (progress) progress.hidden = false;
   let approved = 0;
@@ -4912,10 +4914,13 @@ async function saveCategoryUrlImports(event) {
     if (result) approved += 1; else failed += 1;
   }
   if (progressText) progressText.textContent = `${approved} / ${readyCards.length} approved${failed ? ` · ${failed} need review` : ""}${incomplete.length ? ` · ${incomplete.length} still need details` : ""}.`;
-  if (progress) window.setTimeout(() => { progress.hidden = true; }, 1200);
+  if (progress && !failed && !incomplete.length) window.setTimeout(() => { progress.hidden = true; }, 1200);
+  delete form.dataset.batchApproving;
   buttons.forEach((button) => { button.disabled = false; });
   form.querySelector('input[name="selected"]')?.dispatchEvent(new Event("change"));
-  setMessage(message, `${approved} product${approved === 1 ? "" : "s"} approved.${failed || incomplete.length ? ` ${failed + incomplete.length} still need details or review.` : " Prices and available images are live."}`, failed || incomplete.length ? "warning" : "success");
+  const firstFailed = readyCards.find(card => !card.classList.contains("is-approved"));
+  const firstError = firstFailed?.querySelector("[data-import-result]")?.textContent || "";
+  setMessage(message, `${approved} product${approved === 1 ? "" : "s"} approved.${failed || incomplete.length ? ` ${failed + incomplete.length} still need details or review.${firstError ? ` First issue: ${firstError}` : ""}` : " Prices and available images are live."}`, failed || incomplete.length ? "warning" : "success");
 }
 
 async function saveProductUrlImport(event) {
