@@ -383,26 +383,56 @@ function extractProduct(htmlInput, sourceUrl, stores = []) {
 
 function normalizeMatch(value) { return text(value, 300).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
 
+function duplicateSizeKey(value) {
+  return normalizeMatch(String(value || "").toLowerCase().replace(/\b(?:ounces?|ozs)\b/g, "oz").replace(/\b(?:pounds?|lbs)\b/g, "lb").replace(/\b(?:counts?|count)\b/g, "ct").replace(/(\d)\s*(oz|lb|ct|g|kg|ml)\b/g, "$1 $2"));
+}
+
+function duplicateProductUrl(value) {
+  const url = normalizeProductUrl(value);
+  if (!url) return "";
+  const path = new URL(url).pathname;
+  if (/\/(?:collections?|categories|category|search|departments?|pages)(?:\/|$)/i.test(path)) return "";
+  return url;
+}
+
 function findDuplicateCandidates(imported, products = [], priorImports = [], storeId = null) {
   const gtin = text(imported.gtin, 40).replace(/\D/g, "");
   const sku = normalizeMatch(imported.sku);
   const name = normalizeMatch(imported.name);
   const brand = normalizeMatch(imported.brand);
-  const size = normalizeMatch(imported.raw_size_text || imported.size_text);
-  const canonicalUrl = normalizeProductUrl(imported.product_url || imported.source_url);
+  const size = duplicateSizeKey(imported.raw_size_text || imported.size_text);
+  const canonicalUrl = duplicateProductUrl(imported.product_url || imported.source_url);
   const matches = [];
+  const productMap = new Map(products.map(product => [Number(product.id), product]));
+  const compatible = (otherName, otherBrand, otherSize, otherGtin) => {
+    const n = normalizeMatch(otherName), b = normalizeMatch(otherBrand), z = duplicateSizeKey(otherSize);
+    const g = text(otherGtin, 40).replace(/\D/g, "");
+    return !(name && n && name !== n) && !(brand && b && brand !== b) && !(size && z && size !== z) && !(gtin && g && gtin !== g);
+  };
   for (const product of products) {
     const productGtin = text(product.upc || product.gtin, 40).replace(/\D/g, "");
-    if (gtin && productGtin === gtin) matches.push({ type: "gtin", confidence: "high", product_id: product.id, name: product.display_name || product.name });
-    else if (name && size && normalizeMatch(product.display_name || product.name) === name && (!brand || normalizeMatch(product.brand_optional || product.brand) === brand) && normalizeMatch(product.default_size_text || product.size_text) === size) matches.push({ type: "name_brand_size", confidence: "medium", product_id: product.id, name: product.display_name || product.name });
+    const productName = product.display_name || product.name;
+    const productBrand = product.brand_optional || product.brand;
+    const productSize = product.default_size_text || product.size_text;
+    if (gtin && productGtin === gtin) matches.push({ type: "gtin", confidence: "high", product_id: product.id, name: productName, size: productSize });
+    else if (name && size && normalizeMatch(productName) === name && duplicateSizeKey(productSize) === size && compatible(productName, productBrand, productSize, productGtin)) matches.push({ type: "name_brand_size", confidence: "medium", product_id: product.id, name: productName, size: productSize });
   }
   for (const prior of priorImports) {
     const priorProductId = prior.product_id || prior.approved_product_id || null;
-    if (canonicalUrl && normalizeProductUrl(prior.source_url) === canonicalUrl) matches.push({ type: "canonical_url", confidence: "high", import_id: prior.id, product_id: priorProductId, name: prior.item_name });
-    else if (sku && normalizeMatch(prior.sku) === sku && String(prior.store_id || "") === String(storeId || "")) matches.push({ type: "sku_retailer", confidence: "high", import_id: prior.id, product_id: priorProductId, name: prior.item_name });
+    const product = productMap.get(Number(priorProductId));
+    const priorSize = prior.size_text || product?.default_size_text;
+    const priorBrand = prior.brand || product?.brand_optional;
+    const priorGtin = prior.gtin || product?.upc;
+    if (!compatible(prior.item_name || product?.display_name, priorBrand, priorSize, priorGtin)) continue;
+    if (canonicalUrl && duplicateProductUrl(prior.source_url) === canonicalUrl) matches.push({ type: "canonical_url", confidence: "high", import_id: prior.id, product_id: priorProductId, name: prior.item_name, size: priorSize });
+    else if (sku && normalizeMatch(prior.sku) === sku && storeId != null && String(prior.store_id || "") === String(storeId)) matches.push({ type: "sku_retailer", confidence: "high", import_id: prior.id, product_id: priorProductId, name: prior.item_name, size: priorSize });
   }
   const unique = new Map();
-  for (const match of matches) unique.set(`${match.product_id || ""}:${match.import_id || ""}:${match.type}`, match);
+  const ranked = matches.sort((a,b) => Number(Boolean(b.product_id)) - Number(Boolean(a.product_id)) || Number(b.confidence === "high") - Number(a.confidence === "high"));
+  for (const match of ranked) {
+    const key = match.product_id ? "product:" + match.product_id : "import:" + match.import_id;
+    if (!unique.has(key)) unique.set(key, match);
+  }
   return [...unique.values()].slice(0, 10);
 }
 
