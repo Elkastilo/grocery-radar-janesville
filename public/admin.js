@@ -932,6 +932,7 @@ function renderAttentionCenter() {
   const initialFilter = pendingAdminRoute.filter;
   const filteredQueue = Boolean(initialFilter);
   attentionCenterSummary.hidden = filteredQueue;
+  const healthPanel = document.querySelector("#catalogHealthPanel"); if(healthPanel) healthPanel.hidden=filteredQueue;
   attentionSearchDemand.hidden = filteredQueue;
   attentionDuplicateProducts.hidden = filteredQueue;
   const entries = Object.entries(groups).flatMap(([group, items]) => items.map((item) => ({ ...item, group }))).filter((item) => Number(item.count) > 0);
@@ -1147,12 +1148,34 @@ async function resolveArenaLocation(reportId) {
   } catch (error) { setMessage(attentionCenterMessage, error.message, "error"); }
 }
 
+async function scanCatalogHealth() {
+  const button=document.querySelector("#catalogHealthScan"),output=document.querySelector("#catalogHealthOutput");
+  if(!button || !output)return;
+  button.disabled=true;output.setAttribute("aria-busy","true");output.innerHTML='<div class="empty-state">Scanning catalog…</div>';
+  try{
+    const data=await fetchJson("/api/admin/catalog-health"+adminQuery());
+    const labels={category:"Category review",image:"Missing photos",price:"Missing or outdated prices",size:"Missing package sizes",unit_price:"Possible unit-price errors"};
+    const tiles=[["Duplicate candidates",Number(data.duplicate_count)],["Open barcode conflicts",Number(data.barcode_conflict_count)],...Object.entries(labels).map(([k,v])=>[v,Number(data.queues[k].count)])];
+    output.innerHTML='<p class="field-help">Scanned '+Number(data.product_count)+' active products and '+Number(data.report_count)+' approved prices. '+escapeHtml(formatDate(data.scanned_at))+'. Suggestions require human verification.</p><div class="attention-command-grid">'+tiles.map(([label,count])=>'<article class="attention-card"><strong>'+count+'</strong><span>'+escapeHtml(label)+'</span></article>').join("")+'</div><div class="card-actions"><button type="button" class="secondary-button" data-health-duplicates>Review duplicate candidates</button><button type="button" class="quiet-button" data-health-barcode>Review barcode conflicts</button></div>'+
+    Object.entries(labels).map(([key,label])=>{
+      const q=data.queues[key];
+      return '<details class="admin-card compact-card"><summary><strong>'+escapeHtml(label)+' ('+Number(q.count)+')</strong></summary>'+(q.items.length?q.items.map(item=>'<article class="inbox-card"><div class="inbox-card-main"><strong>'+escapeHtml(item.title)+'</strong><span>'+escapeHtml(item.detail)+'</span></div><div class="card-actions"><button type="button" class="secondary-button" data-health-product="'+Number(item.product_id)+'">Open product</button>'+(item.report_id?'<button type="button" class="quiet-button" data-health-report="'+Number(item.report_id)+'">Review price</button>':'')+'</div></article>').join(""):'<p class="field-help">No issues found in this check.</p>')+(q.count>q.items.length?'<p class="field-help">Showing first '+q.items.length+' of '+Number(q.count)+' results. Correct records and rescan.</p>':'')+'</details>';
+    }).join("");
+    output.querySelector("[data-health-duplicates]")?.addEventListener("click",async()=>{await loadDuplicateProductCandidates();attentionDuplicateProducts?.scrollIntoView({block:"start",behavior:"smooth"});});
+    output.querySelector("[data-health-barcode]")?.addEventListener("click",()=>openAttentionQueue("upc_conflict","UPC assignment conflict"));
+    output.querySelectorAll("[data-health-product]").forEach(node=>node.addEventListener("click",()=>openAdminTab("productToolsTab",{productId:node.dataset.healthProduct,updateHistory:true})));
+    output.querySelectorAll("[data-health-report]").forEach(node=>node.addEventListener("click",()=>openAdminTab("pricesTab",{reportId:node.dataset.healthReport,updateHistory:true})));
+  }catch(error){output.innerHTML='<div class="empty-state">'+escapeHtml(error.message)+'</div>';}
+  finally{button.disabled=false;output.setAttribute("aria-busy","false");}
+}
+document.querySelector("#catalogHealthScan")?.addEventListener("click",scanCatalogHealth);
+
 async function loadDuplicateProductCandidates() {
   if (!duplicateProductList) return;
   try {
     const data = await fetchJson(`/api/admin/products/duplicates${adminQuery()}`);
     const rows = data.candidates || [];
-    duplicateProductList.innerHTML = rows.length ? rows.map((item) => `<article class="inbox-card"><div class="inbox-card-main"><strong>${escapeHtml(item.product_a_name)} ↔ ${escapeHtml(item.product_b_name)}</strong><span>${escapeHtml(item.reason)} · ${escapeHtml(titleCase(item.confidence))} confidence</span><span>${escapeHtml([item.product_a_brand, item.product_a_size].filter(Boolean).join(" · ") || "Product A metadata incomplete")}</span><span>${escapeHtml([item.product_b_brand, item.product_b_size].filter(Boolean).join(" · ") || "Product B metadata incomplete")}</span></div><div class="card-actions"><button class="secondary-button" type="button" data-duplicate-compare="${item.product_a_id}" data-target="${item.product_b_id}">Compare</button><button class="danger-button" type="button" data-duplicate-merge="${item.product_b_id}" data-target="${item.product_a_id}">Merge B → A</button><button class="quiet-button" type="button" data-not-duplicate="${item.product_a_id}" data-target="${item.product_b_id}">Not Duplicate</button></div></article>`).join("") : '<div class="empty-state">No high-confidence duplicate product candidates.</div>';
+    duplicateProductList.innerHTML = rows.length ? rows.map((item) => `<article class="inbox-card"><div class="inbox-card-main"><strong>${escapeHtml(item.product_a_name)} ↔ ${escapeHtml(item.product_b_name)}</strong><span>${escapeHtml(item.reason)} · ${escapeHtml(titleCase(item.confidence))} confidence</span><span>${escapeHtml([item.product_a_brand, item.product_a_size].filter(Boolean).join(" · ") || "Product A metadata incomplete")}</span><span>${escapeHtml([item.product_b_brand, item.product_b_size].filter(Boolean).join(" · ") || "Product B metadata incomplete")}</span></div><div class="card-actions"><button class="secondary-button" type="button" data-duplicate-compare="${item.product_a_id}" data-target="${item.product_b_id}">Compare</button><button class="danger-button" type="button" data-duplicate-merge="${item.product_b_id}" data-target="${item.product_a_id}">Merge B → A</button><button class="quiet-button" type="button" data-not-duplicate="${item.product_a_id}" data-target="${item.product_b_id}">Not Duplicate</button></div></article>`).join("") : '<div class="empty-state">No duplicate product candidates found by these checks.</div>';
     for (const button of duplicateProductList.querySelectorAll("[data-duplicate-compare]")) button.addEventListener("click", () => compareDuplicateProducts(button.dataset.duplicateCompare, button.dataset.target));
     for (const button of duplicateProductList.querySelectorAll("[data-duplicate-merge]")) button.addEventListener("click", () => mergeDuplicateCandidate(button.dataset.duplicateMerge, button.dataset.target));
     for (const button of duplicateProductList.querySelectorAll("[data-not-duplicate]")) button.addEventListener("click", () => markNotDuplicate(button.dataset.notDuplicate, button.dataset.target));
