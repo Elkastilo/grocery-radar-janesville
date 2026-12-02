@@ -18142,7 +18142,7 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
         fetchProductPage: (url) => safeRemoteFetch(url, { totalTimeoutMs: 8000 })
       });
     }
-    const products = await all("SELECT id, display_name, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000");
+    const products = await all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000");
     const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000");
     if (analysis.url_type === "category") {
       analysis.products = analysis.products.map((item) => {
@@ -18221,7 +18221,7 @@ app.post("/api/admin/product-url-imports/enrich", requireAdminAccess, requireLog
     const merged = mergeCategoryProductDetails({ ...currentProduct, fields: { ...currentFields, product_url: sourceUrl } }, extraction.extraction);
     const storeId = Number.parseInt(request.body.store_id || merged.retailer?.store_id, 10);
     const [products, priorImports] = await Promise.all([
-      all("SELECT id, display_name, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000"),
+      all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000"),
       all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, imports.approved_product_id AS product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000")
     ]);
     merged.duplicate_candidates = findDuplicateCandidates(merged.fields, products, priorImports, storeId);
@@ -18250,7 +18250,7 @@ app.post("/api/admin/product-url-imports/batch", requireAdminAccess, requireLogg
   if (!["confirmed_janesville", "likely_janesville", "unknown"].includes(locationConfidence)) { response.status(400).json({ error: "Price location confidence is not valid." }); return; }
   if (locationConfidence === "confirmed_janesville" && !store) { response.status(400).json({ error: "Select the exact Grocery Radar store before confirming a Janesville price location." }); return; }
 
-  const products = await all("SELECT id, display_name, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000");
+  const products = await all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000");
   const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000");
   const now = new Date().toISOString();
   const created = [];
@@ -18328,7 +18328,7 @@ async function productUrlImportApprovalRecord(importId) {
 
 async function productUrlImportDuplicateCandidates(importRecord) {
   const [products, priorImports] = await Promise.all([
-    all("SELECT id,display_name,brand_optional,default_size_text,upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC"),
+    all("SELECT id,display_name,preferred_brand,brand_optional,default_size_text,upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC"),
     all("SELECT imports.id,imports.sku,imports.source_url,imports.approved_product_id,imports.approved_product_id AS product_id,rows.store_id,rows.item_name,rows.size_text,rows.brand,imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id=imports.row_id WHERE imports.id != ? ORDER BY imports.id DESC", [importRecord.id])
   ]);
   return findDuplicateCandidates({ name: importRecord.item_name, brand: importRecord.brand, raw_size_text: importRecord.raw_size_text || importRecord.size_text, gtin: importRecord.gtin, sku: importRecord.sku, product_url: importRecord.source_url }, products, priorImports, importRecord.store_id);
@@ -18498,7 +18498,7 @@ app.post("/api/admin/product-url-imports", requireAdminAccess, requireLoggedInAd
     return;
   }
   const sourceDomain = sourceDomainFromUrl(draft.source_url);
-  const products = await all("SELECT id, display_name, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000");
+  const products = await all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000");
   const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000");
   const duplicateCandidates = findDuplicateCandidates({ name: draft.item_name, brand: draft.brand, raw_size_text: draft.size_text, gtin: request.body.gtin, sku: request.body.sku, product_url: draft.source_url }, products, priorImports, draft.store_id);
   const now = new Date().toISOString();
