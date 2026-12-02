@@ -806,7 +806,17 @@ async function main() {
   assert.equal(bySku["3006"].raw_size_text, "52 oz Jar");
   assert.ok(!walmartSellingPackages.products.some((product) => /seafood/i.test(product.fields.name)));
 
-  console.log("Product/category extraction, compact UI, price confidence, duplicate, SSRF, and safe image preview tests passed.");
+  {
+  const shared = "https://www.aldi.us/store/aldi/collections/produce";
+  const prior = [{ id: 1, product_id: 7, item_name: "Apples", source_url: shared, size_text: "3 lb", store_id: 1 }];
+  assert.equal(findDuplicateCandidates({ name: "Pears", product_url: shared, raw_size_text: "3 lb" }, [], prior, 1).length, 0);
+  assert.equal(findDuplicateCandidates({ name: "Apples", product_url: shared, raw_size_text: "3 lb" }, [], prior, 1).length, 0);
+  assert.equal(findDuplicateCandidates({ name: "Milk", raw_size_text: "1 gallon" }, [{ id: 2, display_name: "Milk", default_size_text: "1 quart" }], [], 1).length, 0);
+  assert.equal(findDuplicateCandidates({ name: "Rice Snacks", raw_size_text: "6oz" }, [{ id: 3, display_name: "Rice Snacks", default_size_text: "6 oz" }], [], 1).length, 1);
+  assert.equal(findDuplicateCandidates({ name: "Milk", raw_size_text: "6 oz", gtin: "12345678" }, [{ id: 4, display_name: "Milk", default_size_text: "6 oz", upc: "87654321" }], [], 1).length, 0);
+  assert.equal(findDuplicateCandidates({ name: "Apples", sku: "abc", raw_size_text: "5 lb" }, [], [{ ...prior[0], sku: "abc" }], 1).length, 0);
+}
+console.log("Product/category extraction, compact UI, price confidence, duplicate, SSRF, and safe image preview tests passed.");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });
