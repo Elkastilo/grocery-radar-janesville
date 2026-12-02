@@ -412,7 +412,7 @@ function findDuplicateCandidates(imported, products = [], priorImports = [], sto
   for (const product of products) {
     const productGtin = text(product.upc || product.gtin, 40).replace(/\D/g, "");
     const productName = product.display_name || product.name;
-    const productBrand = product.brand_optional || product.brand;
+    const productBrand = product.preferred_brand || product.brand || (typeof product.brand_optional === "string" ? product.brand_optional : "");
     const productSize = product.default_size_text || product.size_text;
     if (gtin && productGtin === gtin) matches.push({ type: "gtin", confidence: "high", product_id: product.id, name: productName, size: productSize });
     else if (name && size && normalizeMatch(productName) === name && duplicateSizeKey(productSize) === size && compatible(productName, productBrand, productSize, productGtin)) matches.push({ type: "name_brand_size", confidence: "medium", product_id: product.id, name: productName, size: productSize });
@@ -421,7 +421,7 @@ function findDuplicateCandidates(imported, products = [], priorImports = [], sto
     const priorProductId = prior.product_id || prior.approved_product_id || null;
     const product = productMap.get(Number(priorProductId));
     const priorSize = prior.size_text || product?.default_size_text;
-    const priorBrand = prior.brand || product?.brand_optional;
+    const priorBrand = prior.brand || product?.preferred_brand || product?.brand;
     const priorGtin = prior.gtin || product?.upc;
     if (!compatible(prior.item_name || product?.display_name, priorBrand, priorSize, priorGtin)) continue;
     if (canonicalUrl && duplicateProductUrl(prior.source_url) === canonicalUrl) matches.push({ type: "canonical_url", confidence: "high", import_id: prior.id, product_id: priorProductId, name: prior.item_name, size: priorSize });
