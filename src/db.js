@@ -1845,6 +1845,28 @@ async function initDb() {
     ]
   );
 
+  // Public, customer-facing release note. Insert once and preserve later admin edits.
+  await run(
+    `INSERT INTO homepage_patch_notes (
+      version_label, title, summary, added_json, changed_json, fixed_json,
+      known_issues_json, next_focus_json, release_date, internal_commit_hash,
+      status, published_at, created_at, updated_at
+    )
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'published', ?, ?, ?
+    WHERE NOT EXISTS (SELECT 1 FROM homepage_patch_notes WHERE version_label = ?)`,
+    [
+      "December 2, 2026 Update",
+      "A more organized Grocery Radar",
+      "We are improving how Janesville grocery products are organized, how local prices are added, and how you can get help. Grocery Radar is still growing, so you may notice more products and more useful categories as our team reviews and publishes new prices. Here is what has changed and what it means for your next shopping trip.",
+      JSON.stringify(["More accurate grocery departments: the product importer now recognizes many everyday items by name. Fresh avocados, bananas and apples belong in Produce; milk belongs in Dairy; and cookies belong in Snacks. As new prices are reviewed and published, these categories should become easier to browse.","Better handling of similar products: fresh avocados, avocado oil, frozen avocado pieces and guacamole belong in different departments. Recognizing the type of product, not just its ingredients, helps keep your search results relevant."]),
+      JSON.stringify(["Price collection is now managed by the Grocery Radar team. Public price submissions are currently closed. Our team checks product details, prices, store location and applicable promotion conditions before approving new price records.","Our price intake tools now use the same improved category recognition when staff enter price lists manually. This helps us organize more local grocery prices consistently even when a retailer's website cannot provide usable product information.","Ask Snowy has been improved on mobile devices. You can use the assistant to find answers to common questions and contact our team. Messaging is designed to route your feedback to our support inbox; an immediate response is not guaranteed."]),
+      JSON.stringify(["Corrected an issue that placed recognizable groceries in Other when a retailer did not provide a matching category. New imports can now suggest a more suitable department; older listings may still need correction.","Improved Ask Snowy's mobile panel scrolling and message handling so the contact experience is easier to use on smaller screens."]),
+      JSON.stringify(["Our Janesville price catalog is still being populated. An empty category or a missing store price means we do not currently have a matching published price; it does not mean the retailer has no stock.","Prices can change, and online prices may differ from in-store prices. Check the store, product size, price date and any coupon, membership or quantity requirements before shopping. Grocery Radar is a comparison tool, not a guarantee of availability or checkout prices.","Some retailer websites do not provide usable price listings. We are exploring authorized data sources and alternative verification methods. Coverage varies by retailer."]),
+      JSON.stringify(["Expand verified Janesville grocery coverage, starting with ALDI and then additional retailers as reliable sources become available.","Improve product photos and category organization, and correct older listings where necessary.","Continue testing store comparisons, My List and the Ask Snowy contact experience as the catalog grows."]),
+      "2026-12-02T12:00:00.000Z", now, now, now, "December 2, 2026 Update"
+    ]
+  );
+
   await run("INSERT OR IGNORE INTO price_arena_settings (id, minimum_broad_products, minimum_broad_categories, no_clear_leader_margin, history_window_days, updated_at) VALUES (1, 20, 3, 1, 30, ?)", [now]);
 
   const currentReleaseDraft = await get("SELECT id, fixed_json, status FROM homepage_patch_notes WHERE version_label = ?", [`v${APP_VERSION}`]);
