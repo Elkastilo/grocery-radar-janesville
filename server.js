@@ -5985,7 +5985,14 @@ function requireStaffPermission(permission) {
   };
 }
 
+// Temporary owner-only bulk catalog session, expires at midnight Central Dec 2.
+const OWNER_BULK_IMPORT_UNTIL = Date.parse("2026-12-03T06:00:00Z");
+function ownerBulkImportActive(request, now = Date.now()) {
+  return now < OWNER_BULK_IMPORT_UNTIL && !request.adminAccessViaPin && isSuperAdminAccount(request.adminUser);
+}
+
 function limitProductUrlImports(request, response, next) {
+  if (ownerBulkImportActive(request)) return next();
   const key = String(request.adminUser?.id || "unknown");
   const now = Date.now();
   const recent = (productUrlImportAttempts.get(key) || []).filter((timestamp) => now - timestamp < PRODUCT_URL_IMPORT_WINDOW_MS);
@@ -6000,6 +6007,7 @@ function limitProductUrlImports(request, response, next) {
 }
 
 function limitCategoryUrlImports(request, response, next) {
+  if (ownerBulkImportActive(request)) return next();
   const key = String(request.adminUser?.id || "unknown");
   const now = Date.now();
   const recent = (categoryUrlImportAttempts.get(key) || []).filter((timestamp) => now - timestamp < PRODUCT_URL_IMPORT_WINDOW_MS);
@@ -6019,6 +6027,7 @@ function limitUrlImportAnalysis(request, response, next) {
 }
 
 function limitProductImagePreviews(request, response, next) {
+  if (ownerBulkImportActive(request)) return next();
   const key = String(request.adminUser?.id || "unknown");
   const now = Date.now();
   const recent = (productImagePreviewAttempts.get(key) || []).filter((timestamp) => now - timestamp < PRODUCT_URL_IMPORT_WINDOW_MS);
