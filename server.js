@@ -10,6 +10,7 @@ const session = require("express-session");
 const multer = require("multer");
 const { cleanCatalogFacets } = require("./src/catalogFacets");
 const { classifyMeat } = require("./src/meatClassification");
+const { inferIntakeCategory } = require("./src/groceryCategory");
 const { securityHeaders } = require("./src/securityHeaders");
 const { safeRemoteFetch, safeCategoryRemoteFetch, safeRemoteJsonFetch, CATEGORY_DEFAULTS, validateRemoteUrl, SafeFetchError } = require("./src/safeRemoteFetch");
 const { createProductImagePreviewHandler, storeSanitizedRemoteImage, RemoteImageError } = require("./src/remoteProductImage");
@@ -18885,18 +18886,20 @@ app.post("/api/admin/products/:id/merge", requireAdminAccess, requireLoggedInAdm
   const source = await get("SELECT * FROM products WHERE id = ?", [sourceId]);
   const target = await get("SELECT * FROM products WHERE id = ?", [targetId]);
 
-  if (!source || !target || target.status === "hidden" || target.status === "merged") {
+  if (!source || !target || source.status === "merged" || source.status === "hidden" || target.status === "hidden" || target.status === "merged") {
     response.status(400).json({ error: "Both products must exist and the target must be active or needs review." });
     return;
   }
 
+  const identityConflict = catalogMergeConflict(source,target);
+  if(identityConflict) {response.status(409).json({error:identityConflict});return;}
   const [sourceBarcodes, targetBarcodes] = await Promise.all([
     all("SELECT normalized_value FROM product_barcodes WHERE product_id = ? AND status = 'verified'", [sourceId]),
     all("SELECT normalized_value FROM product_barcodes WHERE product_id = ? AND status = 'verified'", [targetId])
   ]);
   const sourceValues = new Set(sourceBarcodes.map((row) => row.normalized_value));
   const targetValues = new Set(targetBarcodes.map((row) => row.normalized_value));
-  if (sourceValues.size && targetValues.size && [...sourceValues].some((value) => !targetValues.has(value))) {
+  if (sourceValues.size && targetValues.size && ([...sourceValues].some((value) => !targetValues.has(value)) || [...targetValues].some((value) => !sourceValues.has(value)))) {
     response.status(409).json({ error: "Merge blocked: these products have conflicting verified barcodes. Resolve the UPC conflict first." });
     return;
   }
@@ -18918,6 +18921,7 @@ app.post("/api/admin/products/:id/merge", requireAdminAccess, requireLoggedInAdm
     await run("UPDATE store_product_location_events SET product_id = ? WHERE product_id = ?", [targetId, sourceId]);
     await run("UPDATE price_reports SET product_id = ? WHERE product_id = ?", [targetId, sourceId]);
     await run("UPDATE price_import_rows SET product_id = ? WHERE product_id = ?", [targetId, sourceId]);
+    await run("UPDATE product_url_imports SET approved_product_id = ? WHERE approved_product_id = ?", [targetId, sourceId]);
     await run("UPDATE cart_items SET product_id = ? WHERE product_id = ?", [targetId, sourceId]);
     await run("UPDATE quality_reviews SET product_id = ? WHERE product_id = ?", [targetId, sourceId]);
     await run("UPDATE product_normalization_rules SET product_id = ?, updated_at = ? WHERE product_id = ?", [targetId, now, sourceId]);
@@ -19986,24 +19990,73 @@ app.get("/api/categories", asyncRoute(async (request, response) => {
   response.json({ categories: roots, publication_requires_category: false });
 }));
 
-app.get("/api/admin/products/duplicates", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), asyncRoute(async (request, response) => {
-  const candidates = await all(`SELECT lower(a.canonical_name) AS match_key, a.id AS product_a_id, a.display_name AS product_a_name, a.preferred_brand AS product_a_brand, a.default_size_text AS product_a_size, a.upc AS product_a_upc, b.id AS product_b_id, b.display_name AS product_b_name, b.preferred_brand AS product_b_brand, b.default_size_text AS product_b_size, b.upc AS product_b_upc
-    FROM products a JOIN products b ON b.id > a.id AND b.status = 'active' AND a.status = 'active' AND lower(b.canonical_name) = lower(a.canonical_name) AND lower(COALESCE(b.preferred_brand,'')) = lower(COALESCE(a.preferred_brand,'')) AND lower(COALESCE(b.default_size_text,'')) = lower(COALESCE(a.default_size_text,''))
-    WHERE NOT EXISTS (SELECT 1 FROM product_duplicate_decisions decisions WHERE decisions.product_a_id = a.id AND decisions.product_b_id = b.id AND decisions.decision = 'not_duplicate') ORDER BY a.display_name LIMIT 200`);
-  response.json({ candidates: candidates.map((row) => ({ ...row, confidence: "high", reason: "Matching normalized name, brand, and size" })) });
-}));
 
+async function catalogDuplicateCandidates() {
+  return all("WITH identities AS (" +
+    " SELECT id AS product_id, 'name_size' AS kind, lower(trim(canonical_name)) || '|' || lower(trim(COALESCE(preferred_brand,''))) || '|' || lower(replace(trim(default_size_text),' ','')) AS identity FROM products WHERE status='active' AND trim(COALESCE(canonical_name,''))!='' AND trim(COALESCE(default_size_text,''))!=''" +
+    " UNION SELECT id,'barcode',trim(upc) FROM products WHERE status='active' AND length(trim(COALESCE(upc,''))) IN (8,12,13,14)" +
+    " UNION SELECT product_id,'barcode',normalized_value FROM product_barcodes WHERE status='verified'" +
+    " UNION SELECT approved_product_id,'retailer_sku',lower(trim(source_domain)) || '|' || trim(sku) FROM product_url_imports WHERE approval_status='approved' AND approved_product_id IS NOT NULL AND trim(COALESCE(source_domain,''))!='' AND trim(COALESCE(sku,''))!=''" +
+    "), pairs AS (SELECT a.product_id AS a_id,b.product_id AS b_id,GROUP_CONCAT(DISTINCT a.kind) AS evidence FROM identities a JOIN identities b ON a.kind=b.kind AND a.identity=b.identity AND a.product_id<b.product_id JOIN products pa ON pa.id=a.product_id AND pa.status='active' JOIN products pb ON pb.id=b.product_id AND pb.status='active' WHERE NOT EXISTS (SELECT 1 FROM product_duplicate_decisions d WHERE d.product_a_id=a.product_id AND d.product_b_id=b.product_id AND d.decision='not_duplicate') GROUP BY a.product_id,b.product_id)" +
+    " SELECT a.id AS product_a_id,a.display_name AS product_a_name,a.preferred_brand AS product_a_brand,a.default_size_text AS product_a_size,a.upc AS product_a_upc,b.id AS product_b_id,b.display_name AS product_b_name,b.preferred_brand AS product_b_brand,b.default_size_text AS product_b_size,b.upc AS product_b_upc,pairs.evidence,COUNT(*) OVER () AS total_candidates FROM pairs JOIN products a ON a.id=pairs.a_id JOIN products b ON b.id=pairs.b_id ORDER BY CASE WHEN evidence LIKE '%barcode%' THEN 0 WHEN evidence LIKE '%retailer_sku%' THEN 1 ELSE 2 END,a.id,b.id LIMIT 200");
+}
+function catalogMergeConflict(source,target) {
+  const normal = value => String(value || "").toLowerCase().replace(/[^a-z0-9.]/g,"");
+  const size = value => normal(String(value || "").toLowerCase().replace(/\bounces?\b/g,"oz").replace(/\b(?:pounds?|lbs)\b/g,"lb").replace(/\bcounts?\b/g,"ct"));
+  for (const [label,a,b] of [
+    ["brands",normal(source.preferred_brand || source.brand),normal(target.preferred_brand || target.brand)],
+    ["package sizes",size(source.default_size_text || source.size),size(target.default_size_text || target.size)],
+    ["variants",normal(source.variant),normal(target.variant)],
+    ["barcodes",normal(source.upc),normal(target.upc)]
+  ]) if (a && b && a !== b) return "Merge blocked: conflicting " + label + ". Correct records with verified evidence first.";
+  return "";
+}
+app.get("/api/admin/products/duplicates", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), asyncRoute(async (request,response) => {
+  const rows = await catalogDuplicateCandidates();
+  const reasons = {barcode:"Matching barcode",retailer_sku:"Matching retailer SKU",name_size:"Matching name, brand and size"};
+  response.json({total:Number(rows[0]?.total_candidates || 0),candidates:rows.map(row => ({...row,confidence:/barcode|retailer_sku/.test(row.evidence) ? "high":"medium",reason:row.evidence.split(",").map(key=>reasons[key]).join(" · ")}))});
+}));
+app.get("/api/admin/catalog-health", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), asyncRoute(async (request,response) => {
+  const [products,reports,candidates,conflicts] = await Promise.all([
+    all("SELECT p.id,p.display_name,p.category,p.default_size_text,EXISTS(SELECT 1 FROM product_images i WHERE i.product_id=p.id AND i.status='approved') AS has_image,EXISTS(SELECT 1 FROM price_reports pr WHERE pr.product_id=p.id AND " + publicPriceEligibilitySql("pr") + ") AS has_current_price FROM products p WHERE p.status='active' ORDER BY p.id"),
+    all("SELECT pr.id,pr.product_id,pr.item_name,pr.price,pr.unit,pr.unit_price,pr.comparison_price,pr.comparison_unit,pr.size_text,pr.estimated_item_price,s.name AS store_name FROM price_reports pr JOIN products p ON p.id=pr.product_id AND p.status='active' LEFT JOIN stores s ON s.id=pr.store_id WHERE pr.status='approved' ORDER BY pr.id DESC"),
+    catalogDuplicateCandidates(),get("SELECT COUNT(*) AS count FROM product_barcode_conflicts WHERE status='open'")
+  ]);
+  const queues = Object.fromEntries(["category","image","price","size","unit_price"].map(key=>[key,{count:0,items:[]}]));
+  const add = (key,item) => {const q=queues[key];q.count++;if(q.items.length<100)q.items.push(item);};
+  for(const p of products) {
+    const base={product_id:p.id,title:p.display_name};
+    const suggested=inferIntakeCategory(p.display_name);
+    if(suggested!=="other" && suggested!==p.category && !(suggested==="health / personal care" && p.category==="personal care")) add("category",{...base,detail:(p.category || "Uncategorized")+" → suggested "+suggested});
+    else if(!p.category || p.category==="other") add("category",{...base,detail:"Category needs manual review"});
+    if(!p.has_image) add("image",{...base,detail:"No approved product image"});
+    if(!p.has_current_price) add("price",{...base,detail:"No currently eligible approved price; may be missing or outdated"});
+    if(!String(p.default_size_text || "").trim()) add("size",{...base,detail:"Package size missing"});
+  }
+  for(const r of reports) {
+    const match=String(r.size_text || "").trim().match(/^(\d+(?:\.\d+)?)\s*(fl\s*oz|oz|ounces?)$/i);
+    if(!match || Number(r.estimated_item_price)>0) continue;
+    const size=Number(match[1]),unit=/^fl/i.test(match[2])?"fl oz":"oz";
+    if(!(size>1) || !(Number(r.price)>0)) continue;
+    if(normalizePriceUnit(r.unit)!==unit && normalizePriceUnit(r.comparison_unit)!==unit)continue;
+    const expected=Number(r.price)/size;
+    if((Number(r.unit_price)>0 && Math.abs(Number(r.unit_price)-expected)>.015)||(normalizePriceUnit(r.comparison_unit)===unit && Number(r.comparison_price)>0 && Math.abs(Number(r.comparison_price)-expected)>.015)) add("unit_price",{product_id:r.product_id,report_id:r.id,title:r.item_name,detail:(r.store_name || "Store")+" · $"+Number(r.price).toFixed(2)+" / "+r.size_text+" · expected $"+expected.toFixed(2)+"/"+unit+" if this is a package price; stored $"+Number(r.unit_price).toFixed(2)+" · verify source before correction"});
+  }
+  response.setHeader("Cache-Control","no-store");
+  response.json({scanned_at:new Date().toISOString(),product_count:products.length,report_count:reports.length,duplicate_count:Number(candidates[0]?.total_candidates || 0),barcode_conflict_count:Number(conflicts?.count || 0),queues});
+}));
 app.get("/api/admin/products/:id/merge-preview", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), asyncRoute(async (request, response) => {
   const sourceId = Number.parseInt(request.params.id, 10); const targetId = Number.parseInt(request.query.target_product_id, 10);
   const productSummary = async (id) => {
     const product = await get("SELECT * FROM products WHERE id = ?", [id]); if (!product) return null;
     const [barcodes, images, prices, aliases] = await Promise.all([all("SELECT barcode_type, normalized_value FROM product_barcodes WHERE product_id = ? AND status = 'verified'", [id]), get("SELECT COUNT(*) AS count FROM product_images WHERE product_id = ?", [id]), get("SELECT COUNT(*) AS count FROM price_reports WHERE product_id = ?", [id]), all("SELECT display_alias FROM product_normalization_rules WHERE product_id = ?", [id])]);
-    return { id: product.id, display_name: product.display_name, brand: product.preferred_brand || "", size: product.default_size_text || "", category: product.category, upc: product.upc || "", barcodes, image_count: Number(images?.count || 0), price_count: Number(prices?.count || 0), aliases: [...String(product.common_aliases || "").split(",").filter(Boolean), ...aliases.map((row) => row.display_alias)] };
+    return { id: product.id, display_name: product.display_name, brand: product.preferred_brand || "", size: product.default_size_text || "", category: product.category, variant: product.variant || "", upc: product.upc || "", barcodes, image_count: Number(images?.count || 0), price_count: Number(prices?.count || 0), aliases: [...String(product.common_aliases || "").split(",").filter(Boolean), ...aliases.map((row) => row.display_alias)] };
   };
   const [source, target] = await Promise.all([productSummary(sourceId), productSummary(targetId)]);
   if (!source || !target) { response.status(404).json({ error: "Both products must exist." }); return; }
   const sourceCodes = new Set(source.barcodes.map((row) => row.normalized_value)); const targetCodes = new Set(target.barcodes.map((row) => row.normalized_value));
-  response.json({ source, target, blocked: sourceCodes.size > 0 && targetCodes.size > 0 && [...sourceCodes].some((value) => !targetCodes.has(value)), block_reason: "Conflicting verified barcodes require manual resolution before merge." });
+  const conflict = catalogMergeConflict(source,target) || (sourceCodes.size > 0 && targetCodes.size > 0 && ([...sourceCodes].some(value => !targetCodes.has(value)) || [...targetCodes].some(value => !sourceCodes.has(value))) ? "Conflicting verified barcodes require manual resolution before merge." : "");
+  response.json({source,target,blocked:Boolean(conflict),block_reason:conflict});
 }));
 
 app.post("/api/admin/products/duplicates/not-duplicate", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), asyncRoute(async (request, response) => {
