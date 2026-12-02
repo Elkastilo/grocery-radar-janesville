@@ -18143,7 +18143,7 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
       });
     }
     const products = await all("SELECT id, display_name, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000");
-    const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000");
+    const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000");
     if (analysis.url_type === "category") {
       analysis.products = analysis.products.map((item) => {
         const duplicateCandidates = findDuplicateCandidates(item.fields, products, priorImports, analysis.retailer.store_id);
@@ -18222,7 +18222,7 @@ app.post("/api/admin/product-url-imports/enrich", requireAdminAccess, requireLog
     const storeId = Number.parseInt(request.body.store_id || merged.retailer?.store_id, 10);
     const [products, priorImports] = await Promise.all([
       all("SELECT id, display_name, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000"),
-      all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, imports.approved_product_id AS product_id, rows.store_id, rows.item_name FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000")
+      all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, imports.approved_product_id AS product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000")
     ]);
     merged.duplicate_candidates = findDuplicateCandidates(merged.fields, products, priorImports, storeId);
     merged.readiness = productImportReadiness(merged.fields, { storeId, retailerRecognized: true, hasDuplicates: merged.duplicate_candidates.length > 0, duplicateDecision: cleanText(request.body.duplicate_decision, 40), locationConfirmable: Number.isInteger(storeId) && storeId > 0 });
@@ -18251,7 +18251,7 @@ app.post("/api/admin/product-url-imports/batch", requireAdminAccess, requireLogg
   if (locationConfidence === "confirmed_janesville" && !store) { response.status(400).json({ error: "Select the exact Grocery Radar store before confirming a Janesville price location." }); return; }
 
   const products = await all("SELECT id, display_name, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000");
-  const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000");
+  const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000");
   const now = new Date().toISOString();
   const created = [];
   const failures = [];
@@ -18328,8 +18328,8 @@ async function productUrlImportApprovalRecord(importId) {
 
 async function productUrlImportDuplicateCandidates(importRecord) {
   const [products, priorImports] = await Promise.all([
-    all("SELECT id,display_name,brand_optional,default_size_text,upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 2000"),
-    all("SELECT imports.id,imports.sku,imports.source_url,imports.approved_product_id,imports.approved_product_id AS product_id,rows.store_id,rows.item_name FROM product_url_imports imports JOIN price_import_rows rows ON rows.id=imports.row_id WHERE imports.id != ? ORDER BY imports.id DESC LIMIT 1000", [importRecord.id])
+    all("SELECT id,display_name,brand_optional,default_size_text,upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC"),
+    all("SELECT imports.id,imports.sku,imports.source_url,imports.approved_product_id,imports.approved_product_id AS product_id,rows.store_id,rows.item_name,rows.size_text,rows.brand,imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id=imports.row_id WHERE imports.id != ? ORDER BY imports.id DESC", [importRecord.id])
   ]);
   return findDuplicateCandidates({ name: importRecord.item_name, brand: importRecord.brand, raw_size_text: importRecord.raw_size_text || importRecord.size_text, gtin: importRecord.gtin, sku: importRecord.sku, product_url: importRecord.source_url }, products, priorImports, importRecord.store_id);
 }
@@ -18360,7 +18360,10 @@ app.post("/api/admin/product-url-imports/:id/approve", requireAdminAccess, requi
   }
 
   const duplicateCandidates = await productUrlImportDuplicateCandidates(imported);
-  const duplicateDecision = cleanText(request.body.duplicate_decision, 40);
+  const exactProductIds = [...new Set(duplicateCandidates.filter(candidate => candidate.confidence === "high" && candidate.product_id).map(candidate => Number(candidate.product_id)))];
+  const exactProductId = exactProductIds.length === 1 && duplicateCandidates.every(candidate => !candidate.product_id || Number(candidate.product_id) === exactProductIds[0]) ? exactProductIds[0] : null;
+  const requestedDecision = cleanText(request.body.duplicate_decision, 40);
+  const duplicateDecision = requestedDecision || (exactProductId ? "use_existing" : "");
   let forceProductId = null;
   let forceNewProduct = false;
   if (duplicateCandidates.length) {
@@ -18369,13 +18372,20 @@ app.post("/api/admin/product-url-imports/:id/approve", requireAdminAccess, requi
       return;
     }
     if (duplicateDecision === "use_existing") {
-      const parsedProductId = Number.parseInt(request.body.existing_product_id, 10);
+      const parsedProductId = Number.parseInt(request.body.existing_product_id || exactProductId, 10);
       forceProductId = Number.isInteger(parsedProductId) && parsedProductId > 0 ? parsedProductId : null;
       if (!forceProductId || !duplicateCandidates.some((candidate) => Number(candidate.product_id || candidate.id) === forceProductId)) {
         response.status(409).json({ error: "Choose one of the detected existing products.", code: "DUPLICATE_SELECTION_REQUIRED", duplicate_candidates: duplicateCandidates });
         return;
       }
+    } else if (exactProductId) {
+      response.status(409).json({ error: "An exact product already exists. Update the existing product instead of creating another listing.", code: "DUPLICATE_DECISION_REQUIRED", duplicate_candidates: duplicateCandidates });
+      return;
     } else forceNewProduct = true;
+  } else {
+    // URL imports must not fall through to the legacy name-only matcher,
+    // which can silently combine different package sizes or brands.
+    forceNewProduct = true;
   }
 
   const exactLocationAlreadyConfirmed = imported.location_verification_status === "verified_exact_store" && Number(imported.applicable_store_id) === Number(store.id) && ((imported.location_confirmation_method === "admin_confirmed" && Number(imported.location_confirmed_by) > 0) || imported.location_confirmation_method === "retailer_store_page");
@@ -18489,7 +18499,7 @@ app.post("/api/admin/product-url-imports", requireAdminAccess, requireLoggedInAd
   }
   const sourceDomain = sourceDomainFromUrl(draft.source_url);
   const products = await all("SELECT id, display_name, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000");
-  const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000");
+  const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000");
   const duplicateCandidates = findDuplicateCandidates({ name: draft.item_name, brand: draft.brand, raw_size_text: draft.size_text, gtin: request.body.gtin, sku: request.body.sku, product_url: draft.source_url }, products, priorImports, draft.store_id);
   const now = new Date().toISOString();
   const warnings = Array.isArray(request.body.warnings) ? request.body.warnings.map((entry) => cleanText(entry, 300)).filter(Boolean).slice(0, 20) : [];
