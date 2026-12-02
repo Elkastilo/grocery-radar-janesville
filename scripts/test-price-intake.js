@@ -111,4 +111,13 @@ function rowFor(text) {
   assert.match(parsed.skipped_lines[0].reason, /browser or navigation/);
 }
 
+{
+  const parsed = parsePriceText("Large Avocados | Each | 0.79\nMini Avocados | 6 ct | 3.09\nAvocado Oil | 16 oz | 5.99\nFrozen Avocado Chunks | 10 oz | 4.29\nUnknown Item 42 | Each | 1.99");
+  assert.deepEqual(parsed.rows.map(row => row.category), ["produce", "produce", "pantry", "frozen", "other"]);
+  assert.deepEqual(parsed.rows.map(row => row.price), ["0.79", "3.09", "5.99", "4.29", "1.99"]);
+  assert.equal(rowFor("Chicken Breast $1.99/lb").category, "meat");
+  assert.equal(rowFor("$2.99 Milk 1 gal").category, "dairy");
+  assert.equal(parsePriceText(JSON.stringify([{ item: "Avocados", price: 1.99, category: "other" }])).rows[0].category, "other");
+}
+
 console.log("Price intake parser tests passed.");
