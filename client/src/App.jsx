@@ -2266,7 +2266,7 @@ function UpdatesScreen({ releases, releaseState, version, markRead, homepageServ
             <p className="text-sm font-bold text-emerald-800">{[release.version_label, shortDate(release.release_date || release.published_at)].filter(Boolean).join(' · ')}</p>
             <h3 className="mt-1 text-xl font-extrabold text-slate-950">{release.title}</h3>
             <p className="mt-2 whitespace-pre-line leading-relaxed text-slate-700">{release.summary}</p>
-            {[['New', release.added], ['Improved', release.improved || release.changed], ['Fixed', release.fixed], ['Known issues', release.known_issues]].map(([label, items]) => items?.length ? <section key={label} className="mt-4"><h4 className="font-bold">{label}</h4><ul className="mt-1 list-disc space-y-1 pl-5 text-slate-700">{items.map((item) => <li key={item}>{item}</li>)}</ul></section> : null)}
+            {[['New', release.added], ['Improved', release.improved || release.changed], ['Fixed', release.fixed], ['Known issues', release.known_issues], ['Coming next', release.next_focus]].map(([label, items]) => items?.length ? <section key={label} className="mt-4"><h4 className="font-bold">{label}</h4><ul className="mt-1 list-disc space-y-1 pl-5 text-slate-700">{items.map((item) => <li key={item}>{item}</li>)}</ul></section> : null)}
             {!release.is_read ? <button type="button" onClick={() => markRead(release)} className="mt-4 min-h-11 rounded-xl bg-emerald-50 px-4 font-bold text-emerald-800">Mark as read</button> : null}
           </article>)}</div>
         </section>
