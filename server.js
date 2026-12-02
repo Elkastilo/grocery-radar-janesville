@@ -9255,6 +9255,12 @@ const BROWSE_GROUPS = {
   cleaning: ["household"]
 };
 
+function shopperDepartmentCategories(category) {
+  if (category === "pantry") return ["pantry", "snacks"];
+  if (category === "personal care" || category === "health / personal care") return ["personal care", "health / personal care"];
+  return CATEGORIES.includes(category) ? [category] : [];
+}
+
 function browseCategoryFilter(query) {
   const group = cleanText(query.group, 80).toLowerCase();
   const category = cleanText(query.category, 30).toLowerCase();
@@ -9264,11 +9270,7 @@ function browseCategoryFilter(query) {
     return categoriesForGroup;
   }
 
-  if (CATEGORIES.includes(category)) {
-    return [category];
-  }
-
-  return [];
+  return shopperDepartmentCategories(category);
 }
 
 app.get("/api/browse", asyncRoute(async (request, response) => {
@@ -9366,9 +9368,10 @@ app.get("/api/search", asyncRoute(async (request, response) => {
     params.push(storeId);
   }
 
-  if (CATEGORIES.includes(category)) {
-    filters.push("pr.category = ?");
-    params.push(category);
+  const shopperCategories = shopperDepartmentCategories(category);
+  if (shopperCategories.length) {
+    filters.push(`pr.category IN (${shopperCategories.map(() => "?").join(", ")})`);
+    params.push(...shopperCategories);
   }
 
   let orderBy = "pr.unit_price ASC, pr.price ASC, pr.submitted_at DESC";
@@ -9405,9 +9408,9 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   const productFilters = ["products.status = 'active'", productFilter.clause];
   const productParams = [...productFilter.params];
 
-  if (CATEGORIES.includes(category)) {
-    productFilters.push("products.category = ?");
-    productParams.push(category);
+  if (shopperCategories.length) {
+    productFilters.push(`products.category IN (${shopperCategories.map(() => "?").join(", ")})`);
+    productParams.push(...shopperCategories);
   }
 
   const products = await all(
@@ -9441,9 +9444,10 @@ app.get("/api/products", asyncRoute(async (request, response) => {
   const filters = ["products.status = 'active'", productFilter.clause];
   const params = [...productFilter.params];
 
-  if (CATEGORIES.includes(category)) {
-    filters.push("products.category = ?");
-    params.push(category);
+  const shopperCategories = shopperDepartmentCategories(category);
+  if (shopperCategories.length) {
+    filters.push(`products.category IN (${shopperCategories.map(() => "?").join(", ")})`);
+    params.push(...shopperCategories);
   }
 
   const products = await all(

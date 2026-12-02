@@ -41,8 +41,8 @@ const categories = [
   { label: 'Dairy & Eggs', value: 'dairy' },
   { label: 'Frozen', value: 'frozen' },
   { label: 'Bakery', value: 'bakery' },
-  { label: 'Pantry', value: 'pantry' },
-  { label: 'Snacks', value: 'snacks' },
+  { label: 'Pantry & Snacks', value: 'pantry' },
+  { label: 'Snacks & Sweets', value: 'snacks' },
   { label: 'Beverages', value: 'drinks' },
   { label: 'Prepared Food', value: 'prepared food' },
   { label: 'Household', value: 'household' },
@@ -52,8 +52,19 @@ const categories = [
   { label: 'Other', value: 'other' },
 ]
 
-const homeDepartments = ['produce', 'meat', 'dairy', 'pantry', 'frozen']
+const homeDepartments = ['produce', 'meat', 'dairy', 'pantry', 'frozen', 'snacks', 'bakery', 'drinks', 'prepared food', 'household', 'personal care', 'baby', 'pet']
   .map((value) => categories.find((category) => category.value === value))
+const departmentArt = {
+  produce: { photo: true }, meat: { photo: true }, dairy: { photo: true },
+  pantry: { photo: true }, frozen: { photo: true },
+  snacks: { symbol: '🍪', tone: 'peach' }, bakery: { symbol: '🥐', tone: 'sand' },
+  drinks: { symbol: '🧃', tone: 'blue' }, 'prepared food': { symbol: '🥗', tone: 'mint' },
+  household: { symbol: '🧻', tone: 'blue' }, 'personal care': { symbol: '🧴', tone: 'lavender' },
+  baby: { symbol: '🍼', tone: 'sand' }, pet: { symbol: '🐾', tone: 'mint' }
+}
+const matchesBrowseDepartment = (actual, selected) => !selected || actual === selected ||
+  (selected === 'pantry' && actual === 'snacks') ||
+  (selected === 'personal care' && actual === 'health / personal care')
 
 const filters = ['cheapest', 'verified', 'deals', 'food', 'household']
 
@@ -729,7 +740,7 @@ function HomeScreen(props) {
           <SectionHeader title="Current local prices" action="All prices" onAction={() => browseDepartment('')} />
           {error ? <ApiError message={error} /> : loading && !featured.length ? <LoadingCard label="Loading local prices…" /> : featured.length ? (
             <div className="grid gap-3 md:grid-cols-3">{featured.map((product) => <HomePriceCard key={product.id} product={product} openProduct={openProduct} />)}</div>
-          ) : <EmptyState title="Current prices are coming in" body="Search the catalog or share a price you found in Janesville." icon={PackageCheck} />}
+          ) : <EmptyState title="Current prices are coming in" body="Search the catalog or check back as our team adds verified prices." icon={PackageCheck} />}
         </section>
 
         <section className="winter-department-section mt-7" aria-label="Shop by department">
@@ -737,7 +748,9 @@ function HomeScreen(props) {
           <div className="winter-departments">
             {homeDepartments.map(({ value, label }) => (
               <button key={value} type="button" className="winter-department" onClick={() => browseDepartment(value)}>
-                <img src={`/winter/${value}.webp`} alt="" width="264" height="145" loading="lazy" />
+                {departmentArt[value]?.photo
+                  ? <img src={`/winter/${value}.webp`} alt="" width="264" height="145" loading="lazy" />
+                  : <div className={`winter-department-art tone-${departmentArt[value]?.tone || 'mint'}`} aria-hidden="true">{departmentArt[value]?.symbol}</div>}
                 <span>{label}</span>
               </button>
             ))}
@@ -801,11 +814,11 @@ function SearchScreen({
     setCatalogFilters({ animal: '', type: '', cut: '' })
   }, [activeCategory])
   const catalogLevels = meatDepartment ? [['animal', 'Animal'], ['type', 'Product type'], ['cut', 'Exact cut']] : [['type', 'Product type'], ['cut', 'Variety']]
-  const catalogMatches = (item, levels = catalogLevels) => !hasDepartmentFilters || (item.category === activeCategory && levels.every(([field]) => (
+  const catalogMatches = (item, levels = catalogLevels) => !hasDepartmentFilters || (matchesBrowseDepartment(item.category, activeCategory) && levels.every(([field]) => (
     !catalogFilters[field] || item.catalog_facets?.[field] === catalogFilters[field]
   )))
   const approvedReports = (searchData.reports || []).filter(hasNumericApprovedReportPrice)
-  const foodCategorySet = new Set(['meat', 'dairy', 'produce', 'pantry', 'frozen', 'drinks', 'snacks', 'bakery'])
+  const foodCategorySet = new Set(['meat', 'dairy', 'produce', 'pantry', 'frozen', 'drinks', 'snacks', 'bakery', 'prepared food'])
   const filterFood = (item) => Boolean(item && typeof item === 'object') && (activeFilter !== 'food' || foodCategorySet.has(item.category))
   const filterPrice = (item) => {
     if (priceMode !== 'under10') return true
@@ -814,18 +827,21 @@ function SearchScreen({
   }
   const availableReports = (activeFilter === 'deals' ? approvedReports.filter(isDealReport) : approvedReports).filter(filterFood).filter(filterPrice)
   const availableProducts = (searchData.products || []).filter(filterFood).filter(filterPrice)
-  const reports = availableReports.filter((report) => catalogMatches(report))
   const products = availableProducts.filter((product) => catalogMatches(product))
+  const matchingReports = availableReports.filter((report) => catalogMatches(report))
+  const cardReports = new Map(products.map(product => [product.id, bestReportForProduct(product, matchingReports)]))
+  const displayedReportIds = new Set([...cardReports.values()].filter(Boolean).map(report => String(report.id)))
+  const reports = activeFilter === 'deals' ? matchingReports : matchingReports.filter(report => !displayedReportIds.has(String(report.id)))
   const productSectionTitle = activeFilter === 'cheapest' ? 'Lowest approved prices' : 'Approved product matches'
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 pt-8 sm:px-6 sm:pt-10">
       <ScreenTitle
         eyebrow="Products · Janesville, WI"
-        title={meatDepartment ? "Meat & Seafood" : "Find local grocery prices"}
-        subtitle={meatDepartment ? "Browse Janesville prices by animal, product type, and cut." : "Shop real products and current community-verified prices from stores around Janesville."}
+        title={categories.find(category => category.value === activeCategory)?.label || "Find local grocery prices"}
+        subtitle={meatDepartment ? "Browse Janesville prices by animal, product type, and cut." : activeCategory === 'pantry' ? "Browse shelf-stable groceries, snacks, and sweets. Choose Snacks & Sweets to narrow your results." : "Browse current Grocery Radar prices from stores around Janesville."}
       />
-      <div className="mb-5 flex items-center justify-between gap-3"><h2 className="text-2xl font-extrabold tracking-tight text-slate-950">All Products</h2><span className="hidden items-center gap-2 text-sm font-semibold text-slate-500 sm:flex"><SlidersHorizontal className="h-4 w-4" /> Curated from Grocery Radar data</span></div>
+      <div className="mb-5 flex items-center justify-between gap-3"><h2 className="text-2xl font-extrabold tracking-tight text-slate-950">{activeCategory ? 'Browse department' : 'All Products'}</h2><span className="hidden items-center gap-2 text-sm font-semibold text-slate-500 sm:flex"><SlidersHorizontal className="h-4 w-4" /> Curated from Grocery Radar data</span></div>
       <section className="browse-search-panel -mx-4 border-y px-4 py-3 sm:mx-0 sm:rounded-2xl sm:border sm:p-4">
       <SearchBox value={searchTerm} onChange={setSearchTerm} compact />
       <button type="button" className="btn-secondary mt-3 min-h-11 sm:hidden"
@@ -914,7 +930,7 @@ function SearchScreen({
 
       {!loading && !error && (reports.length || products.length) ? (
         <p className="mt-5 text-sm font-semibold text-slate-600" role="status" aria-live="polite">
-          Showing {products.length} product match{products.length === 1 ? '' : 'es'} and {reports.length} verified price{reports.length === 1 ? '' : 's'}{searchTerm ? ` for “${searchTerm}”` : ''}.
+          Showing {products.length} product match{products.length === 1 ? '' : 'es'} and {reports.length} additional verified price{reports.length === 1 ? '' : 's'}{searchTerm ? ` for “${searchTerm}”` : ''}.
         </p>
       ) : null}
 
@@ -926,7 +942,7 @@ function SearchScreen({
               <ProductCard
                 key={product.id}
                 product={product}
-                bestReport={bestReportForProduct(product, approvedReports)}
+                bestReport={cardReports.get(product.id)}
                 onOpen={openProduct}
                 onAddToCart={addToCart}
               />
@@ -937,7 +953,7 @@ function SearchScreen({
 
       {reports.length ? (
         <section className="mt-7">
-          <SectionHeader title={activeFilter === 'deals' ? 'Approved deals' : 'Recently verified matches'} />
+          <SectionHeader title={activeFilter === 'deals' ? 'Approved deals' : 'Additional verified prices'} />
           <div className="grid gap-4 lg:grid-cols-2">
             {reports.map((report) => (
               <ReportCard key={report.id} report={report} onOpenProduct={openProduct} onAddToCart={addToCart} />
