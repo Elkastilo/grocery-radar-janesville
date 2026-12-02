@@ -4186,6 +4186,7 @@ function importerRowReadiness(row) {
 }
 
 function refreshImporterRowReadiness(row) {
+  if (row.classList.contains("is-approved")) return { ready: false, status: "approved", reasons: [], imageRequired: false };
   const readiness = importerRowReadiness(row);
   row.dataset.approvalReady = String(readiness.ready);
   const approve = row.querySelector("[data-approve-import]");
@@ -4426,8 +4427,8 @@ function renderCategoryUrlPreview(data) {
       <div class="importer-progress" data-import-progress hidden role="status" aria-live="polite"><span class="importer-spinner" aria-hidden="true"></span><div><strong>Approving products…</strong><span data-import-progress-text>Preparing selected products and safe images.</span></div></div>
     </form>`;
   const updateSummary = () => {
-    const selectedCards = [...preview.querySelectorAll("[data-category-product]")].filter((card) => card.querySelector('input[name="selected"]')?.checked);
-    const duplicates = selectedCards.filter((card) => card.querySelector(".duplicate-warning")).length;
+    const selectedCards = [...preview.querySelectorAll("[data-category-product]")].filter((card) => !card.classList.contains("is-approved") && card.querySelector('input[name="selected"]')?.checked);
+    const duplicates = selectedCards.filter((card) => importerRowReadiness(card).reasons.includes("duplicate_decision_required")).length;
     const ready = selectedCards.filter((card) => importerRowReadiness(card).ready).length;
     const needsDetails = selectedCards.filter((card) => importerRowReadiness(card).reasons.some((reason) => !["location_confirmation_required", "duplicate_decision_required"].includes(reason))).length;
     const needsStore = selectedCards.filter((card) => importerRowReadiness(card).reasons.includes("location_confirmation_required")).length;
@@ -4439,9 +4440,9 @@ function renderCategoryUrlPreview(data) {
     preview.querySelectorAll("[data-duplicate-count]").forEach((node) => { node.textContent = String(duplicates); });
     preview.querySelectorAll("[data-image-ready-count]").forEach((node) => { node.textContent = String(imagesReady); });
     preview.querySelectorAll("[data-import-save-top],[data-import-save-bottom]").forEach((button) => { button.disabled = ready === 0; button.textContent = ready ? `Approve ${ready} ready` : "Approve selected"; });
-    preview.querySelectorAll("[data-category-product]").forEach((card) => card.classList.toggle("is-selected", Boolean(card.querySelector('input[name="selected"]')?.checked)));
+    preview.querySelectorAll("[data-category-product]").forEach((card) => card.classList.toggle("is-selected", !card.classList.contains("is-approved") && Boolean(card.querySelector('input[name="selected"]')?.checked)));
   };
-  preview.querySelector("[data-category-select-all]")?.addEventListener("click", () => { preview.querySelectorAll('[data-category-product] input[name="selected"]').forEach((input) => { input.checked = true; }); if (category.adapter === "aldi" && preview.querySelector('.importer-location-controls select[name="price_location_confidence"]')?.value === "confirmed_janesville") preview.querySelector('.importer-location-controls select[name="price_location_confidence"]').dispatchEvent(new Event("change")); else updateSummary(); });
+  preview.querySelector("[data-category-select-all]")?.addEventListener("click", () => { preview.querySelectorAll('[data-category-product] input[name="selected"]').forEach((input) => { if (!input.disabled && !input.closest("[data-category-product]")?.classList.contains("is-approved")) input.checked = true; }); if (category.adapter === "aldi" && preview.querySelector('.importer-location-controls select[name="price_location_confidence"]')?.value === "confirmed_janesville") preview.querySelector('.importer-location-controls select[name="price_location_confidence"]').dispatchEvent(new Event("change")); else updateSummary(); });
   preview.querySelector("[data-category-select-none]")?.addEventListener("click", () => { preview.querySelectorAll('[data-category-product] input[name="selected"]').forEach((input) => { input.checked = false; }); updateSummary(); });
   preview.querySelectorAll('[data-category-product] input[name="selected"]').forEach((input) => input.addEventListener("change", () => {
     if (input.checked && category.adapter === "aldi" && preview.querySelector('.importer-location-controls select[name="price_location_confidence"]')?.value === "confirmed_janesville" && input.closest("[data-category-product]")?.dataset.adminLocationOverride !== "true") {
@@ -4450,9 +4451,10 @@ function renderCategoryUrlPreview(data) {
   }));
   preview.querySelector('.importer-location-controls select[name="store_id"]')?.addEventListener("change", (event) => {
     preview.querySelectorAll("[data-row-store]").forEach((select) => {
-      if (!select.dataset.manuallyChanged) select.value = event.currentTarget.value;
       const row = select.closest("[data-category-product]");
-      if (row) refreshImporterRowReadiness(row);
+      if (!row || row.classList.contains("is-approved")) return;
+      if (!select.dataset.manuallyChanged) select.value = event.currentTarget.value;
+      refreshImporterRowReadiness(row);
     });
     if (category.adapter === "aldi" && preview.querySelector('.importer-location-controls select[name="price_location_confidence"]')?.value === "confirmed_janesville") preview.querySelector('.importer-location-controls select[name="price_location_confidence"]').dispatchEvent(new Event("change"));
     preview.querySelector('input[name="selected"]')?.dispatchEvent(new Event("change"));
@@ -4727,6 +4729,7 @@ function exactImporterMatch(candidates) {
 }
 
 function renderImporterDuplicateDecision(card, candidates = [], allowAutoMatch = true) {
+  if (card.classList.contains("is-approved")) return;
   const panel = card.querySelector("[data-duplicate-resolution]");
   if (!panel) return;
   const productCandidates = [...new Map(candidates.filter((candidate) => candidate.product_id).map((candidate) => [Number(candidate.product_id), candidate])).values()];
@@ -4767,6 +4770,20 @@ function renderImporterDuplicateDecision(card, candidates = [], allowAutoMatch =
 function renderApprovedImporterCard(card, data) {
   card.classList.remove("is-selected", "is-approving", "has-save-error");
   card.classList.add("is-approved");
+  card.dataset.approvalReady = "false";
+  card.dataset.hasDuplicates = "false";
+  const duplicatePanel = card.querySelector("[data-duplicate-resolution]");
+  if (duplicatePanel) { duplicatePanel.hidden = true; duplicatePanel.replaceChildren(); }
+  const duplicateCell = card.querySelector(".importer-duplicate");
+  if (duplicateCell) duplicateCell.innerHTML = '<span class="duplicate-clear">✓ Resolved</span>';
+  const required = card.querySelector("[data-required-status]");
+  if (required) { required.hidden = true; required.textContent = ""; }
+  const status = card.querySelector("[data-import-status]");
+  if (status) { status.textContent = "Approved"; status.className = "badge status-ready"; }
+  card.querySelectorAll(".importer-edit-panel input, .importer-edit-panel select, .importer-edit-panel textarea, .importer-category-choice select, [data-toggle-import-details], [data-fetch-import-details]").forEach((control) => { control.disabled = true; });
+  const editPanel = card.querySelector(".importer-edit-panel");
+  if (editPanel) editPanel.hidden = true;
+  card.classList.remove("is-expanded", "needs-details");
   const checkbox = card.querySelector('input[name="selected"]');
   if (checkbox) { checkbox.checked = false; checkbox.disabled = true; }
   card.querySelectorAll("[data-approve-import]").forEach((button) => { button.disabled = true; button.textContent = "✓ Approved"; });
@@ -4829,6 +4846,7 @@ async function approveCategoryImportCard(card, options = {}) {
       } else throw error;
     }
     renderApprovedImporterCard(card, data);
+    if (!options.bulk) card.querySelector('input[name="selected"]')?.dispatchEvent(new Event("change"));
     setMessage(message, data.message, data.image?.status === "approved" ? "success" : "warning");
     return true;
   } catch (error) {
