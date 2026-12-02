@@ -1,5 +1,7 @@
 "use strict";
 
+const { inferIntakeCategory } = require("./groceryCategory");
+
 const MONTHS = {
   jan: 1,
   january: 1,
@@ -329,7 +331,7 @@ function createDraftFromLine(line, defaults = {}) {
     item_name: itemName,
     brand: "",
     variant: "",
-    category: defaults.category || "other",
+    category: defaults.category || inferIntakeCategory(itemName),
     price: priceString(price),
     regular_price: regularPrice !== null ? priceString(regularPrice) : "",
     sale_price: salePrice,
@@ -376,7 +378,7 @@ function structuredDraft(input = {}, defaults = {}) {
     item_name: itemName,
     brand: cleanText(input.brand || "", 80),
     variant: cleanText(input.variant || "", 80),
-    category: cleanText(input.category || defaults.category || "other", 40).toLowerCase(),
+    category: cleanText(input.category || defaults.category || inferIntakeCategory(itemName), 40).toLowerCase(),
     price: priceString(price),
     regular_price: "",
     sale_price: /^(sale|clearance|member|loyalty|coupon|multi)/i.test(cleanText(input.price_type || "", 40)),
