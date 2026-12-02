@@ -4451,9 +4451,10 @@ function renderCategoryUrlPreview(data) {
   }));
   preview.querySelector('.importer-location-controls select[name="store_id"]')?.addEventListener("change", (event) => {
     preview.querySelectorAll("[data-row-store]").forEach((select) => {
-      if (!select.dataset.manuallyChanged) select.value = event.currentTarget.value;
       const row = select.closest("[data-category-product]");
-      if (row && !row.classList.contains("is-approved")) refreshImporterRowReadiness(row);
+      if (!row || row.classList.contains("is-approved")) return;
+      if (!select.dataset.manuallyChanged) select.value = event.currentTarget.value;
+      refreshImporterRowReadiness(row);
     });
     if (category.adapter === "aldi" && preview.querySelector('.importer-location-controls select[name="price_location_confidence"]')?.value === "confirmed_janesville") preview.querySelector('.importer-location-controls select[name="price_location_confidence"]').dispatchEvent(new Event("change"));
     preview.querySelector('input[name="selected"]')?.dispatchEvent(new Event("change"));
