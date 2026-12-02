@@ -1149,6 +1149,23 @@ function validateImportRowStatus(value, fallback = "import_draft") {
   return status;
 }
 
+// The package size is not the number of packages being sold.
+function urlImportPriceFields(input, currentPrice) {
+  const price = parseImportNumber(currentPrice);
+  const unit = normalizePriceUnit(input.unit || "");
+  const itemSize = parseImportNumber(input.item_size);
+  const packageCount = parseImportNumber(input.quantity) || 1;
+  const explicitUnit = normalizePriceUnit(input.comparison_unit || input.unit_price_unit || "");
+  const explicitPrice = parseImportNumber(input.comparison_price ?? input.unit_price);
+  const variableWeight = parseImportNumber(input.estimated_item_price) > 0 && explicitUnit === "lb";
+  if (variableWeight) return { quantity: 1, unit: "lb", comparison_price: price, comparison_unit: "lb", price_basis: "per_lb" };
+  if (price > 0 && ["oz", "fl oz"].includes(unit) && itemSize > 1 && packageCount > 0) {
+    const totalSize = itemSize * packageCount;
+    return { quantity: totalSize, unit, comparison_price: explicitPrice > 0 && explicitUnit === unit ? explicitPrice : Number((price / totalSize).toFixed(4)), comparison_unit: unit, price_basis: "package" };
+  }
+  return { comparison_price: explicitPrice > 0 ? explicitPrice : price, comparison_unit: explicitUnit || (["oz", "fl oz"].includes(unit) ? "package" : unit || "each") };
+}
+
 function cleanImportRowDraft(body = {}) {
   const storeId = Number.parseInt(body.store_id, 10);
   const productId = Number.parseInt(body.product_id, 10);
@@ -18282,7 +18299,7 @@ app.post("/api/admin/product-url-imports/batch", requireAdminAccess, requireLogg
         && configuredRetailerStore.retailer_store_slug === priceSourceStore.retailer_store_slug;
       const inferredSale = currentPrice !== null && regularPrice !== null && regularPrice > currentPrice;
       const normalizedOverallConfidence = currentPrice === null && input.overall_confidence === "high" ? "medium" : input.overall_confidence || "low";
-      const draft = cleanImportRowDraft({ ...input, price: currentPrice ?? "", regular_price: regularPrice ?? "", sale_price: input.sale_price ?? inferredSale, comparison_price: input.comparison_price ?? input.unit_price ?? currentPrice ?? "", comparison_unit: input.comparison_unit || input.unit_price_unit || input.unit, item_name: input.name || input.item_name, store_id: itemStore.id, proof_type: "no_photo", source_url: input.product_url || categorySourceUrl, source_title: input.name || input.item_name, source_checked_at: request.body.source_timestamp || now, extraction_confidence: normalizedOverallConfidence, status: "ready_for_review" });
+      const draft = cleanImportRowDraft({ ...input, price: currentPrice ?? "", regular_price: regularPrice ?? "", sale_price: input.sale_price ?? inferredSale, ...urlImportPriceFields(input, currentPrice), item_name: input.name || input.item_name, store_id: itemStore.id, proof_type: "no_photo", source_url: input.product_url || categorySourceUrl, source_title: input.name || input.item_name, source_checked_at: request.body.source_timestamp || now, extraction_confidence: normalizedOverallConfidence, status: "ready_for_review" });
       if (!draft.item_name) throw Object.assign(new Error("Every selected product needs a name."), { statusCode: 400 });
       let itemSourceUrl;
       try { itemSourceUrl = validateRemoteUrl(draft.source_url).toString(); }
@@ -18457,8 +18474,7 @@ app.post("/api/admin/product-url-imports", requireAdminAccess, requireLoggedInAd
     ...request.body,
     price: currentPrice ?? "",
     regular_price: regularPrice ?? "",
-    comparison_price: request.body.comparison_price ?? request.body.unit_price ?? currentPrice ?? "",
-    comparison_unit: request.body.comparison_unit || request.body.unit_price_unit || request.body.unit,
+    ...urlImportPriceFields(request.body, currentPrice),
     item_name: request.body.name || request.body.item_name,
     proof_type: "no_photo",
     source_url: request.body.source_url,
