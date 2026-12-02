@@ -161,12 +161,26 @@ async function main() {
       productId: String(index + 1), name, price: { viewSection: { itemCard: { priceString: "$7.99" } } }
     })) } } }
   });
-  assert.deepEqual(mixedAldi.products.map((item) => item.fields.catalog_category), ["meat", "other", "other"]);
+  assert.deepEqual(mixedAldi.products.map((item) => item.fields.catalog_category), ["meat", "pantry", "snacks"]);
+  const groceryCategoryCases = [
+    ["Large Avocados, each", "produce"], ["Mini Avocados", "produce"],
+    ["Hass Avocados 4 ct", "produce"], ["Baby Carrots", "produce"],
+    ["Avocado Oil", "pantry"], ["Frozen Avocado Chunks", "frozen"],
+    ["Guacamole", "prepared food"], ["Whole Milk", "dairy"],
+    ["Paper Towels", "household"], ["Dog Food", "pet"],
+    ["Unknown Item 42", "other"]
+  ];
+  const aldiGroceries = analyzePage("<title>ALDI Price Drops</title>", mixedAldi.source_url, stores, {
+    aldiCollection: { data: { collectionProducts: { items: groceryCategoryCases.map(([name], index) => ({
+      productId: String(index + 1), name, price: { viewSection: { itemCard: { priceString: "$2.99" } } }
+    })) } } }
+  });
+  assert.deepEqual(aldiGroceries.products.map((item) => item.fields.catalog_category), groceryCategoryCases.map(([, category]) => category));
   const roastCategoryCases = [
     ["USDA Choice Black Angus Bottom Round Roast", "Roasts", "meat"],
     ["USDA Choice Black Angus Sirloin Tip Roast", "Beef Cuts", "meat"],
     ["USDA Choice Steakhouse Seasoned Chuck Roast", "Seasoned Meat", "meat"],
-    ["Chuck Roast Seasoning", "Roasts", "other"],
+    ["Chuck Roast Seasoning", "Roasts", "pantry"],
     ["Beef Pot Roast Dinner", "Roasts", "other"],
     ["Plant-Based Steak", "Steaks", "other"],
     ["Boneless Pork Tenderloin", "Pork Cuts", "meat"],
@@ -174,7 +188,7 @@ async function main() {
     ["Lamb Loin Chops", "Lamb Cuts", "meat"],
     ["Atlantic Salmon Center-Cut Fillets", "Fish", "meat"],
     ["Frozen Chicken Breast", "Frozen Foods", "frozen"],
-    ["Roast Coffee", "Coffee", "other"]
+    ["Roast Coffee", "Coffee", "drinks"]
   ];
   const aldiRoasts = analyzePage("<title>ALDI Price Drops</title>", mixedAldi.source_url, stores, {
     aldiCollection: { data: { collectionProducts: { items: roastCategoryCases.map(([name, type], index) => ({
