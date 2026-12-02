@@ -2079,7 +2079,7 @@ async function initDb() {
       "Some categories are still filling up",
       "identified",
       "Several Janesville grocery categories may look empty while receipt, shelf tag, and weekly ad proof is being reviewed.",
-      "Try searching a specific item, check again after updates, or submit proof to help fill the radar.",
+      "Search for a specific product or check back as our team adds verified prices. If you notice a problem, contact us through Ask Snowy.",
       now,
       now,
       now,
@@ -2087,6 +2087,9 @@ async function initDb() {
       now
     ]
   );
+
+  // Refresh the original service notice without changing custom administrator notices.
+  await run("UPDATE homepage_known_issues SET workaround = ?, last_updated_at = ?, updated_at = ? WHERE title = ? AND workaround = ?", ["Search for a specific product or check back as our team adds verified prices. If you notice a problem, contact us through Ask Snowy.", now, now, "Some categories are still filling up", "Try searching a specific item, check again after updates, or submit proof to help fill the radar."]);
 
   await run("CREATE INDEX IF NOT EXISTS idx_price_reports_item ON price_reports(item_name)");
   await run("CREATE INDEX IF NOT EXISTS idx_price_reports_store ON price_reports(store_id)");

@@ -6355,36 +6355,36 @@ function cleanAnnouncementPayload(body = {}, adminUserId = null, existing = {}) 
   };
 }
 
-function parseJsonList(value) {
+function parseJsonList(value, maxLength = 180) {
   if (Array.isArray(value)) {
-    return value.map((item) => cleanText(item, 180)).filter(Boolean);
+    return value.map((item) => cleanText(item, maxLength)).filter(Boolean);
   }
 
   try {
     const parsed = value ? JSON.parse(value) : [];
     return Array.isArray(parsed)
-      ? parsed.map((item) => cleanText(item, 180)).filter(Boolean)
+      ? parsed.map((item) => cleanText(item, maxLength)).filter(Boolean)
       : [];
   } catch (error) {
     return [];
   }
 }
 
-function cleanTextList(value, maxItems = 8) {
+function cleanTextList(value, maxItems = 8, maxLength = 180) {
   if (Array.isArray(value)) {
-    return value.map((item) => cleanText(item, 180)).filter(Boolean).slice(0, maxItems);
+    return value.map((item) => cleanText(item, maxLength)).filter(Boolean).slice(0, maxItems);
   }
 
   const raw = String(value || "");
   const trimmed = raw.trim();
 
   if (trimmed.startsWith("[")) {
-    return parseJsonList(trimmed).slice(0, maxItems);
+    return parseJsonList(trimmed, maxLength).slice(0, maxItems);
   }
 
   return raw
     .split(/\r?\n/)
-    .map((item) => cleanText(item.replace(/^[-*]\s*/, ""), 180))
+    .map((item) => cleanText(item.replace(/^[-*]\s*/, ""), maxLength))
     .filter(Boolean)
     .slice(0, maxItems);
 }
@@ -6494,12 +6494,12 @@ function formatHomepagePatchNote(row = {}, includeAdminFields = false) {
     version_label: row.version_label || "",
     title: row.title || "",
     summary: row.summary || "",
-    added: parseJsonList(row.added_json),
-    changed: parseJsonList(row.changed_json),
-    improved: parseJsonList(row.changed_json),
-    fixed: parseJsonList(row.fixed_json),
-    known_issues: parseJsonList(row.known_issues_json),
-    next_focus: parseJsonList(row.next_focus_json),
+    added: parseJsonList(row.added_json, 700),
+    changed: parseJsonList(row.changed_json, 700),
+    improved: parseJsonList(row.changed_json, 700),
+    fixed: parseJsonList(row.fixed_json, 700),
+    known_issues: parseJsonList(row.known_issues_json, 700),
+    next_focus: parseJsonList(row.next_focus_json, 700),
     status: row.status || "draft",
     release_date: row.release_date || "",
     published_at: row.published_at || "",
@@ -6526,11 +6526,11 @@ function cleanHomepagePatchNotePayload(body = {}, adminUserId = null, existing =
     version_label: cleanText(body.version ?? body.version_label ?? existing.version_label, 80),
     title: cleanText(body.title ?? existing.title, 160),
     summary: cleanText(body.summary ?? existing.summary, 700),
-    added_json: JSON.stringify(cleanTextList(body.added ?? existing.added_json)),
-    changed_json: JSON.stringify(cleanTextList(body.improved ?? body.changed ?? existing.changed_json)),
-    fixed_json: JSON.stringify(cleanTextList(body.fixed ?? existing.fixed_json)),
-    known_issues_json: JSON.stringify(cleanTextList(body.known_issues ?? existing.known_issues_json)),
-    next_focus_json: JSON.stringify(cleanTextList(body.next_focus ?? existing.next_focus_json)),
+    added_json: JSON.stringify(cleanTextList(body.added ?? existing.added_json, 8, 700)),
+    changed_json: JSON.stringify(cleanTextList(body.improved ?? body.changed ?? existing.changed_json, 8, 700)),
+    fixed_json: JSON.stringify(cleanTextList(body.fixed ?? existing.fixed_json, 8, 700)),
+    known_issues_json: JSON.stringify(cleanTextList(body.known_issues ?? existing.known_issues_json, 8, 700)),
+    next_focus_json: JSON.stringify(cleanTextList(body.next_focus ?? existing.next_focus_json, 8, 700)),
     release_date: normalizeImportDate(body.release_date ?? existing.release_date ?? "", false) || (status === "published" ? now.slice(0, 10) : ""),
     internal_commit_hash: cleanText(body.internal_commit_hash ?? existing.internal_commit_hash, 80),
     status,

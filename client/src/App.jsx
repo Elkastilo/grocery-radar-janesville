@@ -2219,6 +2219,32 @@ function StoreDetailScreen({ detail, loading, error, openProduct, onBack, addToC
   </div>
 }
 
+function ReleaseDetails({ release, markRead, latest = false }) {
+  const sections = [
+    ['New features', release.added, 'text-emerald-800 bg-emerald-50'],
+    ['Improvements', release.improved || release.changed, 'text-blue-800 bg-blue-50'],
+    ['Fixed', release.fixed, 'text-emerald-800 bg-emerald-50'],
+    ['Things to know', release.known_issues, 'text-amber-900 bg-amber-50'],
+    ['Coming next', release.next_focus, 'text-slate-700 bg-slate-100']
+  ]
+  return (
+    <div className="min-w-0">
+      <p className="mt-2 whitespace-pre-line break-words text-base leading-7 text-slate-700">{release.summary}</p>
+      <div className="mt-6 space-y-6">
+        {sections.map(([label, items, tone]) => items?.length ? (
+          <section key={label} className="border-t border-slate-200 pt-5">
+            <h4 className="mb-3"><span className={`inline-flex rounded-full px-3 py-1 text-sm font-bold ${tone}`}>{label}</span></h4>
+            <ul className="space-y-3 text-sm leading-6 text-slate-700 sm:text-base sm:leading-7">
+              {items.map((item, index) => <li key={index} className="flex min-w-0 gap-3"><span aria-hidden="true" className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400" /><span className="min-w-0 break-words">{item}</span></li>)}
+            </ul>
+          </section>
+        ) : null)}
+      </div>
+      {latest && !release.is_read ? <button type="button" onClick={() => markRead(release)} className="mt-6 min-h-11 rounded-xl border border-emerald-200 bg-emerald-50 px-4 text-sm font-bold text-emerald-800">Mark update as read</button> : null}
+    </div>
+  )
+}
+
 function UpdatesScreen({ releases, releaseState, version, markRead, homepageService, homepageServiceState, community, reload }) {
   const service = homepageService.service || {}
   const maintenance = service.maintenance
@@ -2230,46 +2256,44 @@ function UpdatesScreen({ releases, releaseState, version, markRead, homepageServ
   ]
   const communityLoading = community.loading || homepageServiceState.loading
   const communityError = community.error || homepageServiceState.error
+  const [latest, ...history] = releases
+  const releaseDate = (release) => shortDate(release.release_date || release.published_at)
+  const releaseLabel = (release) => /^December 2, 2026 Update$/.test(release.version_label || '') ? releaseDate(release) : [release.version_label, releaseDate(release)].filter(Boolean).join(' · ')
   return (
     <div className="winter-updates">
-      <div className="mx-auto w-full max-w-3xl px-4 pb-8 pt-6 sm:px-6">
-        <ScreenTitle title="What's New" subtitle="Community notes, service notices, and Grocery Radar updates." />
-        <section className="mb-7" aria-labelledby="community-notes-heading">
-          <h2 id="community-notes-heading" className="mb-3 text-xl font-extrabold text-slate-950 sm:text-2xl">Community notes</h2>
-          {communityError ? <ApiError message="Some community updates couldn’t load." onRetry={reload} /> : null}
-          {communityLoading && !notes.length ? <LoadingCard label="Loading community notes…" /> : null}
-          {!communityLoading && !communityError && !notes.length ? <p className="text-sm text-slate-600">No community notes right now.</p> : null}
-          <div className="space-y-3">{notes.map((note) => (
-            <article key={note.id} className="surface-card p-5">
-              {note.date ? <p className="mb-1 text-sm text-slate-600">{shortDate(note.date)}</p> : null}
-              <h3 className="text-lg font-extrabold text-slate-950">{note.title}</h3>
-              {note.body ? <p className="mt-2 whitespace-pre-line leading-relaxed text-slate-700">{note.body}</p> : null}
-              {note.detail ? <p className="mt-2 text-sm leading-relaxed text-slate-600">{note.detail}</p> : null}
-            </article>
-          ))}</div>
-        </section>
-        {issues.length ? <section className="mb-7" aria-labelledby="service-issues-heading">
-          <h2 id="service-issues-heading" className="mb-3 text-xl font-extrabold text-slate-950 sm:text-2xl">Service issues</h2>
-          <div className="space-y-3">{issues.map((issue) => <article key={issue.id} className="surface-card p-5">
-            <h3 className="text-lg font-extrabold text-slate-950">{issue.title}</h3>
-            <p className="mt-1 text-sm font-semibold text-slate-600">{titleCase(issue.status)}</p>
-            <p className="mt-2 whitespace-pre-line leading-relaxed text-slate-700">{issue.description}</p>
-            {issue.workaround ? <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-700">{issue.workaround}</p> : null}
-          </article>)}</div>
-        </section> : null}
-        <section aria-labelledby="release-notes-heading">
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 id="release-notes-heading" className="text-xl font-extrabold text-slate-950 sm:text-2xl">Release notes</h2>{version ? <span className="text-sm text-slate-600">Current version {version}</span> : null}</div>
+      <div className="mx-auto w-full max-w-4xl px-4 pb-24 pt-6 sm:px-6 sm:pt-10">
+        <ScreenTitle eyebrow="Grocery Radar updates" title="What's New" subtitle="See what has changed, what we are improving, and what comes next." />
+        {maintenance?.enabled ? <div role="status" className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950"><strong>{maintenance.title || 'Maintenance'}</strong><p>{maintenance.message}</p></div> : null}
+        <section aria-labelledby="latest-release-heading" className="mb-8">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 id="latest-release-heading" className="text-xl font-extrabold text-slate-950">Latest update</h2>{version ? <span className="text-xs font-medium text-slate-600">App version {version}</span> : null}</div>
           {releaseState.error ? <ApiError message="Release notes couldn’t load." onRetry={reload} /> : null}
-          {releaseState.loading && !releases.length ? <LoadingCard label="Loading release notes…" /> : null}
-          {!releaseState.loading && !releaseState.error && !releases.length ? <p className="text-sm text-slate-600">No published release notes yet.</p> : null}
-          <div className="space-y-4">{releases.map((release) => <article key={release.id} className="surface-card p-5">
-            <p className="text-sm font-bold text-emerald-800">{[release.version_label, shortDate(release.release_date || release.published_at)].filter(Boolean).join(' · ')}</p>
-            <h3 className="mt-1 text-xl font-extrabold text-slate-950">{release.title}</h3>
-            <p className="mt-2 whitespace-pre-line leading-relaxed text-slate-700">{release.summary}</p>
-            {[['New', release.added], ['Improved', release.improved || release.changed], ['Fixed', release.fixed], ['Known issues', release.known_issues], ['Coming next', release.next_focus]].map(([label, items]) => items?.length ? <section key={label} className="mt-4"><h4 className="font-bold">{label}</h4><ul className="mt-1 list-disc space-y-1 pl-5 text-slate-700">{items.map((item) => <li key={item}>{item}</li>)}</ul></section> : null)}
-            {!release.is_read ? <button type="button" onClick={() => markRead(release)} className="mt-4 min-h-11 rounded-xl bg-emerald-50 px-4 font-bold text-emerald-800">Mark as read</button> : null}
-          </article>)}</div>
+          {releaseState.loading && !latest ? <LoadingCard label="Loading release notes…" /> : null}
+          {!releaseState.loading && !releaseState.error && !latest ? <p className="text-sm text-slate-600">No published release notes yet.</p> : null}
+          {latest ? <article className="surface-card overflow-hidden">
+            <div className="border-b border-emerald-100 bg-emerald-50 px-5 py-5 sm:px-7">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">{releaseLabel(latest)}</p>
+              <h3 className="mt-2 break-words text-2xl font-extrabold tracking-tight text-slate-950">{latest.title}</h3>
+            </div>
+            <div className="px-5 pb-6 pt-3 sm:px-7 sm:pb-8"><ReleaseDetails release={latest} markRead={markRead} latest /></div>
+          </article> : null}
         </section>
+        <section aria-labelledby="service-status-heading" className="mb-8">
+          <h2 id="service-status-heading" className="mb-3 text-xl font-extrabold text-slate-950">Service &amp; community</h2>
+          {communityError ? <ApiError message="Some community updates couldn’t load." onRetry={reload} /> : null}
+          {communityLoading && !notes.length && !issues.length ? <LoadingCard label="Loading service updates…" /> : null}
+          <div className="space-y-3">
+            {issues.map((issue) => <article key={issue.id} className="surface-card p-5"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-extrabold text-slate-950">{issue.title}</h3><span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">{titleCase(issue.status)}</span></div><p className="mt-2 break-words whitespace-pre-line text-sm leading-6 text-slate-700">{issue.description}</p>{issue.workaround ? <p className="mt-2 break-words whitespace-pre-line text-sm leading-6 text-slate-600">{issue.workaround}</p> : null}</article>)}
+            {notes.filter(note => note.id !== 'maintenance').map((note) => <article key={note.id} className="surface-card p-5"><h3 className="font-extrabold text-slate-950">{note.title}</h3>{note.date ? <p className="mt-1 text-xs text-slate-500">{shortDate(note.date)}</p> : null}{note.body ? <p className="mt-2 whitespace-pre-line break-words text-sm leading-6 text-slate-700">{note.body}</p> : null}{note.detail ? <p className="mt-2 text-sm leading-6 text-slate-600">{note.detail}</p> : null}</article>)}
+          </div>
+        </section>
+        {history.length ? <section aria-labelledby="release-history-heading">
+          <h2 id="release-history-heading" className="mb-1 text-xl font-extrabold text-slate-950">Previous updates</h2>
+          <p className="mb-3 text-sm text-slate-600">Select an update to read its full details.</p>
+          <div className="space-y-3">{history.map((release) => <details key={release.id} className="surface-card overflow-hidden">
+            <summary className="cursor-pointer px-5 py-4 text-sm leading-6"><span className="ml-1 font-bold text-slate-950">{release.title}</span><span className="ml-2 text-xs text-slate-600">{releaseLabel(release)}</span></summary>
+            <div className="border-t border-slate-200 px-5 pb-6 pt-2"><ReleaseDetails release={release} markRead={markRead} /></div>
+          </details>)}</div>
+        </section> : null}
       </div>
     </div>
   )
