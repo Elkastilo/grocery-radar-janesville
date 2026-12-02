@@ -609,13 +609,20 @@
 
 .winter-departments {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: .75rem;
 }
 
 .winter-department { color: #153d2e; font-weight: 800; }
 .winter-department img { display: block; width: 100%; height: auto; aspect-ratio: 264 / 145; object-fit: cover; }
-.winter-department span { display: block; padding: .7rem .45rem; }
+.winter-department span { display: grid; place-items: center; min-height: 3rem; padding: .6rem .4rem; font-size: .9rem; line-height: 1.3; }
+.winter-department-art { display: grid; place-items: center; aspect-ratio: 264 / 145; font-size: clamp(2rem, 5vw, 3.4rem); background: #e3f1ea; }
+.winter-department-art.tone-peach { background: #f6e7dc; }
+.winter-department-art.tone-sand { background: #f4ebd8; }
+.winter-department-art.tone-blue { background: #e1eff7; }
+.winter-department-art.tone-lavender { background: #eee7f5; }
+@media (min-width: 640px) { .winter-departments { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .winter-departments { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 
 .winter-list-banner {
   display: flex;
