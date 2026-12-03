@@ -144,6 +144,54 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(catalogClassification({name:"Frozen Apple Pie",collection_context:"rc-frozen-foods"},"aldi").catalog_category,"frozen");
  assert.equal(catalogClassification({name:"Fit & Active Cheddar Cheese Rice Snacks"},"aldi").catalog_category,"snacks");
 
+ const petCases=[
+ ["Heart To Tail Fresh Scent Multi-Cat Scoopable Litter with Baking Soda","Cat Litter & Accessories","Clumping Litter"],
+ ["Heart To Tail Beef Flavored Dog Treats","Dog Treats",""],
+ ["Heart To Tail Naturally Flavored Dental Dog Treats","Dog Treats","Dental Treats"],
+ ["Heart To Tail Chicken Flavor Cat Treats with Creamy Center","Cat Treats","Soft & Chewy Treats"],
+ ["Heart To Tail Original Flavor and Cheese Bac'n Flavor Frozen Dog Treats - 4 count","Dog Treats","Frozen Treats"],
+ ["Heart To Tail Snacks Pet Toy Set, Cat Toys","Cat Toys & Enrichment",""],
+ ["Heart to Tail Plush Dog Toy - Hot Dog","Dog Toys & Enrichment","Plush Toys"],
+ ["Heart to Tail 3-Tier Pet Food Puzzle","Pet Toys & Enrichment","Puzzle Feeders"],
+ ["Heart To Tail Pet Food Storage, Bone","Feeding & Watering","Food Storage"],
+ ["Heart To Tail Grilled Chicken Flavor Dog Food in Savory Juices","Dog Food","Wet Food"],
+ ["Heart To Tail No Artificial Flavors Beef Entrée Cat Food","Cat Food",""],
+ ["Pure Being Beef & Cheddar Chewy Dog Treats","Dog Treats","Soft & Chewy Treats"],
+ ["Pure Being Made with Real Chicken Puree Cat Lickable Treats","Cat Treats","Lickable Treats"],
+ ["Pure Being Premium Chicken Jerky Dog Treats","Dog Treats","Jerky Treats"],
+ ["Heart To Tail Medium Original Dog Biscuits","Dog Treats","Crunchy Treats"],
+ ["Dry Dog Food","Dog Food","Dry Food"],
+ ["Cat Litter Scoop","Cat Litter & Accessories","Litter Scoops"],
+ ["Puppy Training Pads","Waste & Cleanup","Training Pads"],
+ ["Pet Water Fountain","Feeding & Watering","Water Dispensers"],
+ ["Dog Harness","Walking & Apparel","Harnesses"],
+ ["Cat Carrier","Beds & Travel","Carriers"],
+ ["Dog Shampoo","Grooming & Hygiene","Bath Products"]
+ ];
+ const petListing=extractCategory("<title>All Pet Supplies</title>","https://www.aldi.us/store/aldi/collections/rc-all-pet-supplies",[],50,{aldiCollection:reply(petCases.map(([name],i)=>({...item(900+i,name),department:"Pet Supplies"})),false)});
+ assert.equal(petListing.products.length,petCases.length);
+ for(const [i,[name,type,cut]] of petCases.entries()){
+   assert.equal(petListing.products[i].fields.catalog_category,"pet",name);
+   assert.deepEqual(petListing.products[i].fields.catalog_facets,{animal:"",type,cut},name);
+ }
+ const {petProductIdentity}=require("../src/groceryCategory");
+ const {cleanCatalogFacets}=require("../src/catalogFacets");
+ for(const [name,type,cut] of petCases){
+   const result=catalogClassification({name,collection_context:"rc-all-pet-supplies"},"aldi");
+   assert.equal(result.catalog_category,"pet",name);
+   assert.deepEqual(result.catalog_facets,{animal:"",type,cut},name);
+   assert.ok(cleanCatalogFacets(result.catalog_facets,"pet")?.type,name);
+ }
+ assert.deepEqual(petProductIdentity({name:"Pure Being Antler Assortment",product_url:"https://www.aldi.us/store/aldi/products/20947105-pure-being-large-split-antler-dog-chews-2-1-oz"}).facets,{animal:"",type:"Dog Treats",cut:"Chews"});
+ assert.equal(petProductIdentity({name:"Bremer Corn Dogs"}),null);
+ assert.equal(petProductIdentity({name:"Classic Hot Dogs"}),null);
+ assert.equal(petProductIdentity({name:"Baking Soda"}),null);
+ assert.equal(petProductIdentity({name:"Plain Chicken Breast"}),null);
+ assert.equal(catalogClassification({name:"Mystery Pet Product",collection_context:"rc-all-pet-supplies"},"aldi").catalog_facets,null);
+ assert.ok(catalogClassification({name:"Heart To Tail Premium Adult Cat Food Indoor Formula"},"aldi").classification_review_reason);
+ assert.equal(catalogClassification({name:"Frozen Dog Treats",collection_context:"rc-all-pet-supplies"},"aldi").catalog_category,"pet");
+ assert.equal(catalogClassification({name:"Fit & Active Cheddar Cheese Rice Snacks"},"aldi").catalog_category,"snacks");
+
  for(const [name,department,product_type,expected] of taxonomyCases)assert.equal(catalogClassification({name,department,product_type},"aldi").catalog_category,expected);
  const conflict=catalogClassification({name:"Park Street Deli Vanilla Protein Pudding Cup",product_type:"candy",department:"Snacks"},"aldi");
  assert.equal(conflict.catalog_category,"dairy");assert.ok(conflict.classification_review_reason);

@@ -49,7 +49,7 @@ const categories = [
   { label: 'Household', value: 'household' },
   { label: 'Health & Personal Care', value: 'personal care' },
   { label: 'Baby', value: 'baby' },
-  { label: 'Pet', value: 'pet' },
+  { label: 'Pet Supplies', value: 'pet' },
   { label: 'Other', value: 'other' },
 ]
 

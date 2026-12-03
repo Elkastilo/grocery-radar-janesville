@@ -3,7 +3,7 @@ const {normalizePackage}=require("./productImporter");
 const {validateProductForm}=require("./productFormValidation");
 const {CATEGORIES}=require("./validation");
 const {normalizeUnit}=require("./unitPrice");
-const {dairyProductIdentity,bakeryProductIdentity}=require("./groceryCategory");
+const {dairyProductIdentity,petProductIdentity,bakeryProductIdentity}=require("./groceryCategory");
 
 const norm=value=>String(value||"").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 const positive=value=>value!==null&&value!==undefined&&value!==""&&Number.isFinite(Number(value))&&Number(value)>0?Number(value):null;
@@ -36,6 +36,8 @@ function buildMasterAudit(products=[],reports=[]){
     if(check.reason)add(p,"classification","high",check.reason);
     const dairy=dairyProductIdentity({name:p.display_name});
     if(dairy&&p.category!=="frozen"&&(p.category!==dairy.department||f.type!==dairy.facets.type||(dairy.facets.cut&&f.cut!==dairy.facets.cut)))add(p,"classification","review",`Dairy product identity suggests Dairy & Eggs > ${dairy.facets.type}${dairy.facets.cut?" > "+dairy.facets.cut:""}. Verify the saved classification before changing it.`);
+    const pet=petProductIdentity({name:p.display_name,brand:p.preferred_brand});
+    if(pet?.facets&&(p.category!==pet.department||f.type!==pet.facets.type||(pet.facets.cut&&f.cut!==pet.facets.cut)))add(p,"classification","review",`Pet product identity suggests Pet Supplies > ${pet.facets.type}${pet.facets.cut?" > "+pet.facets.cut:""}. Verify the saved classification before changing it.`);
     const bakery=bakeryProductIdentity({name:p.display_name});
     if(bakery&&p.category!=="frozen"&&(p.category!==bakery.department||f.type!==bakery.facets.type||(bakery.facets.cut&&f.cut!==bakery.facets.cut)))add(p,"classification","review",`Bakery product identity suggests Bakery > ${bakery.facets.type}${bakery.facets.cut?" > "+bakery.facets.cut:""}. Verify the saved classification before changing it.`);
     const storage=p.storage;
