@@ -9,7 +9,7 @@ const bcrypt = require("bcrypt");
 const session = require("express-session");
 const multer = require("multer");
 const { cleanCatalogFacets, suggestCatalogFacets } = require("./src/catalogFacets");
-const { CLAIMS, ALLERGENS, productIntelligence, verifyAttributePayload, canonicalUnitPrice, applyCategoryAlias } = require("./src/productIntelligence");
+const { CLAIMS, ALLERGENS, productIntelligence, verifyAttributePayload, comparableWeightPrice, applyCategoryAlias } = require("./src/productIntelligence");
 let categoryAliases = [];
 const { classifyMeat } = require("./src/meatClassification");
 const { inferIntakeCategory } = require("./src/groceryCategory");
@@ -9449,7 +9449,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   {
     const [productRows, reportRows] = await Promise.all([
       all(`SELECT products.id, products.display_name, products.category, products.preferred_brand AS brand, products.default_size_text AS size_text, products.product_attributes_json FROM products WHERE ${productFilters.join(" AND ")}`, productParams),
-      all(`SELECT pr.id, pr.product_id, pr.item_name, pr.category, pr.price, pr.unit, pr.comparison_price, pr.comparison_unit, pr.unit_price, pr.status, pr.dispute_count, pr.proof_type, pr.price_type, pr.valid_from_date, pr.valid_through_date, pr.source_date, pr.source_checked_at, pr.submitted_at, products.display_name, COALESCE(NULLIF(products.preferred_brand,''),pr.brand) AS brand, COALESCE(NULLIF(pr.size_text,''),products.default_size_text) AS size_text, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
+      all(`SELECT pr.id, pr.product_id, pr.item_name, pr.category, pr.price, pr.unit, pr.comparison_price, pr.comparison_unit, pr.unit_price, pr.price_basis, pr.sale_price, pr.estimated_item_price, pr.approximate_item_weight, pr.multibuy_quantity, pr.status, pr.dispute_count, pr.proof_type, pr.price_type, pr.valid_from_date, pr.valid_through_date, pr.source_date, pr.source_checked_at, pr.submitted_at, products.display_name, COALESCE(NULLIF(products.preferred_brand,''),pr.brand) AS brand, COALESCE(NULLIF(pr.size_text,''),products.default_size_text) AS size_text, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
     ]);
     const collect = (rows,isReport=false) => rows.filter(row => {
       const facets = publicCatalogFacets(row, row.display_name || row.item_name);
@@ -9466,14 +9466,18 @@ app.get("/api/search", asyncRoute(async (request, response) => {
       if(isReport){
         if(freshnessWanted&&freshnessForPrice(row)!==freshnessWanted)return false;
         if(targetUnit){
-          const comparable=canonicalUnitPrice(row.comparison_price??row.unit_price??row.price,row.comparison_unit||row.unit,targetUnit);
+          const comparable=comparableWeightPrice(row,targetUnit);
           if(comparable===null||(maxUnitPrice!==null&&comparable>maxUnitPrice))return false;
         }
       }
       return (!brandWanted||brand.toLowerCase()===brandWanted)&&(!sizeWanted||size.toLowerCase()===sizeWanted)&&(!claimWanted||claims.includes(claimWanted))&&(!verifiedWanted||verifiedClaims.includes(verifiedWanted))&&(!allergenWanted||allergens.includes(allergenWanted));
     }).map(row => row.id);
     const matchingProducts = collect(productRows);
-    const matchingReports = collect(reportRows,true);
+    let matchingReports = collect(reportRows,true);
+    if(targetUnit&&sort==="cheapest_unit_price"){
+      const matching=new Set(matchingReports);
+      matchingReports=reportRows.filter(row=>matching.has(row.id)).sort((a,b)=>comparableWeightPrice(a,targetUnit)-comparableWeightPrice(b,targetUnit)||b.id-a.id).slice(0,100).map(row=>row.id);
+    }
     if (facetKeys.some(key => wanted[key]) || brandWanted || sizeWanted || claimWanted || verifiedWanted || allergenWanted || priceOnly) {
       productFilters.push("products.id IN (SELECT value FROM json_each(?))");
       productParams.push(JSON.stringify(matchingProducts));
@@ -9510,7 +9514,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   const enrichedProducts = await enrichProductsWithBestStoreLocations(products);
   response.json({
     products: enrichedProducts.map(formatPublicProduct),
-    reports: enrichedReports.map(row=>{const report=formatPublicReport(row);return targetUnit?{...report,filtered_unit_price:canonicalUnitPrice(row.comparison_price??row.unit_price??row.price,row.comparison_unit||row.unit,targetUnit),filtered_unit:targetUnit}:report;}),
+    reports: enrichedReports.map(row=>{const report=formatPublicReport(row);return targetUnit?{...report,filtered_unit_price:comparableWeightPrice(row,targetUnit),filtered_unit:targetUnit}:report;}).sort((a,b)=>targetUnit&&sort==="cheapest_unit_price"?a.filtered_unit_price-b.filtered_unit_price:0),
     catalog_facets: [...facetOptions.values()],
     catalog_filter_options: Object.fromEntries(Object.entries(filterOptions).map(([key,values])=>[key,[...values].sort((a,b)=>a.localeCompare(b)).slice(0,300)])),
     search: { normalized_query: searchResolution.normalized, matched_alias: searchResolution.alias ? searchResolution.effective : "" }
@@ -20279,7 +20283,7 @@ async function runDueCatalogMonitor(){
   try{
     const job=await get(`SELECT m.*,p.display_name,p.preferred_brand,p.default_size_text,p.upc,s.name AS store_name FROM catalog_price_monitors m
       JOIN products p ON p.id=m.product_id AND p.status='active' JOIN stores s ON s.id=m.store_id AND s.active=1
-      WHERE m.enabled=1 AND m.next_check_at<=? ORDER BY m.next_check_at,id LIMIT 1`,[new Date().toISOString()]);
+      WHERE m.enabled=1 AND m.next_check_at<=? ORDER BY m.next_check_at,m.id LIMIT 1`,[new Date().toISOString()]);
     if(!job)return;
     const now=new Date().toISOString(),next=new Date(Date.now()+24*3600000).toISOString();
     let status="source_unavailable",observed=null,reference=null,evidence={};
