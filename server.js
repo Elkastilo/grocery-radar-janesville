@@ -9430,19 +9430,32 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   const facetKeys = ["animal", "type", "cut"];
   const wanted = Object.fromEntries(facetKeys.map(key => [key, cleanText(request.query["catalog_" + key], 56)]));
   const facetOptions = new Map();
-  if (shopperCategories.length) {
+  const filterOptions = { brands: new Set(), sizes: new Set(), claims: new Set() };
+  const brandWanted = cleanText(request.query.brand,100).toLowerCase();
+  const sizeWanted = cleanText(request.query.size,80).toLowerCase();
+  const claimWanted = cleanText(request.query.claim,40);
+  const productClaims = name => {
+    const value=String(name||"").toLowerCase().replace(/-/g," ");
+    return [["Gluten-free",/\bgluten free\b/],["Organic",/\borganic\b/],["Sugar-free",/\bsugar free\b/],["Lactose-free",/\blactose free\b/],["Vegan",/\bvegan\b/],["Plant-based",/\bplant based\b/],["Whole grain",/\bwhole grain\b/]].filter(([,pattern])=>pattern.test(value)).map(([label])=>label);
+  };
+  {
     const [productRows, reportRows] = await Promise.all([
-      all(`SELECT products.id, products.display_name, products.category, products.product_attributes_json FROM products WHERE ${productFilters.join(" AND ")}`, productParams),
-      all(`SELECT pr.id, pr.item_name, pr.category, products.display_name, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
+      all(`SELECT products.id, products.display_name, products.category, products.preferred_brand AS brand, products.default_size_text AS size_text, products.product_attributes_json FROM products WHERE ${productFilters.join(" AND ")}`, productParams),
+      all(`SELECT pr.id, pr.item_name, pr.category, products.display_name, COALESCE(NULLIF(products.preferred_brand,''),pr.brand) AS brand, COALESCE(NULLIF(pr.size_text,''),products.default_size_text) AS size_text, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
     ]);
     const collect = rows => rows.filter(row => {
       const facets = publicCatalogFacets(row, row.display_name || row.item_name);
       if (facets?.type || facets?.animal) facetOptions.set(JSON.stringify(facets), facets);
-      return facetKeys.every(key => !wanted[key] || facets?.[key] === wanted[key]);
+      if(!facetKeys.every(key => !wanted[key] || facets?.[key] === wanted[key])) return false;
+      const brand=cleanText(row.brand,100),size=cleanText(row.size_text,80),claims=productClaims(row.display_name||row.item_name);
+      if(brand)filterOptions.brands.add(brand);
+      if(size)filterOptions.sizes.add(size);
+      for(const claim of claims)filterOptions.claims.add(claim);
+      return (!brandWanted||brand.toLowerCase()===brandWanted)&&(!sizeWanted||size.toLowerCase()===sizeWanted)&&(!claimWanted||claims.includes(claimWanted));
     }).map(row => row.id);
     const matchingProducts = collect(productRows);
     const matchingReports = collect(reportRows);
-    if (facetKeys.some(key => wanted[key])) {
+    if (facetKeys.some(key => wanted[key]) || brandWanted || sizeWanted || claimWanted) {
       productFilters.push("products.id IN (SELECT value FROM json_each(?))");
       productParams.push(JSON.stringify(matchingProducts));
       filters.push("pr.id IN (SELECT value FROM json_each(?))");
@@ -9480,6 +9493,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
     products: enrichedProducts.map(formatPublicProduct),
     reports: enrichedReports.map(formatPublicReport),
     catalog_facets: [...facetOptions.values()],
+    catalog_filter_options: Object.fromEntries(Object.entries(filterOptions).map(([key,values])=>[key,[...values].sort((a,b)=>a.localeCompare(b)).slice(0,300)])),
     search: { normalized_query: searchResolution.normalized, matched_alias: searchResolution.alias ? searchResolution.effective : "" }
   });
 }));
