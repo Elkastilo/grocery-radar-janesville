@@ -172,6 +172,13 @@
             </div>
           </div>
           <div id="operationsMessage" class="message" aria-live="polite"></div>
+          <section class="admin-card" aria-labelledby="catalogAuditHeading">
+            <h3 id="catalogAuditHeading">Catalog Health Audit</h3>
+            <p class="field-help">Scan every active product and approved price for data-quality review candidates. This is read-only; no prices or products are changed.</p>
+            <button id="catalogAuditRun" class="secondary-button" type="button">Run catalog audit</button>
+            <p id="catalogAuditMessage" class="message" role="status"></p>
+            <div id="catalogAuditResults" class="simple-status-list" aria-live="polite"></div>
+          </section>
           <div id="operationsCenter" class="operations-center"></div>
         </section>
 
