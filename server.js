@@ -18561,7 +18561,7 @@ app.post("/api/admin/product-url-imports/batch", requireAdminAccess, requireLogg
 }));
 
 async function productUrlImportApprovalRecord(importId) {
-  return get(`SELECT imports.*,rows.store_id,rows.item_name,rows.brand,rows.size_text,rows.price,rows.regular_price,rows.status AS row_status,rows.product_id AS row_product_id,rows.price_report_id,batches.location_verification_status,batches.applicable_store_id,stores.name AS store_name,stores.city AS store_city,stores.state AS store_state FROM product_url_imports imports JOIN price_import_rows rows ON rows.id=imports.row_id JOIN price_import_batches batches ON batches.id=imports.batch_id LEFT JOIN stores ON stores.id=rows.store_id WHERE imports.id=?`, [importId]);
+  return get(`SELECT imports.*,rows.store_id,rows.item_name,rows.brand,rows.size_text,rows.price,rows.regular_price,rows.category AS row_category,rows.status AS row_status,rows.product_id AS row_product_id,rows.price_report_id,batches.location_verification_status,batches.applicable_store_id,stores.name AS store_name,stores.city AS store_city,stores.state AS store_state FROM product_url_imports imports JOIN price_import_rows rows ON rows.id=imports.row_id JOIN price_import_batches batches ON batches.id=imports.batch_id LEFT JOIN stores ON stores.id=rows.store_id WHERE imports.id=?`, [importId]);
 }
 
 async function productUrlImportDuplicateCandidates(importRecord) {
@@ -18624,6 +18624,18 @@ app.post("/api/admin/product-url-imports/:id/approve", requireAdminAccess, requi
     // URL imports must not fall through to the legacy name-only matcher,
     // which can silently combine different package sizes or brands.
     forceNewProduct = true;
+  }
+
+  // Final publication gate: pending drafts may predate the parser safeguards.
+  // Existing products retain their classification during a price refresh.
+  if (forceNewProduct) {
+    const saved=parseMetadataJson(imported.catalog_facets_json);
+    const department=imported.row_category;
+    const facets=saved?.department===department?cleanCatalogFacets(saved,department):null;
+    const inferred=suggestCatalogFacets({name:imported.item_name},department);
+    if(!CATEGORIES.includes(department)||department==="other"||!(facets?.type||inferred?.type)){
+      response.status(409).json({error:"Classification required before publishing a new product. Review its department and product type in the parser.",code:"CLASSIFICATION_REQUIRED"});return;
+    }
   }
 
   const exactLocationAlreadyConfirmed = imported.location_verification_status === "verified_exact_store" && Number(imported.applicable_store_id) === Number(store.id) && ((imported.location_confirmation_method === "admin_confirmed" && Number(imported.location_confirmed_by) > 0) || imported.location_confirmation_method === "retailer_store_page");
@@ -18707,6 +18719,11 @@ app.post("/api/admin/product-url-imports", requireAdminAccess, requireLoggedInAd
   if (!draft.item_name) {
     response.status(400).json({ error: "Product name is required before saving." });
     return;
+  }
+  const reviewedFacets=cleanCatalogFacets({animal:request.body.catalog_animal,type:request.body.catalog_type,cut:request.body.catalog_cut},draft.category);
+  const inferredFacets=suggestCatalogFacets({name:draft.item_name},draft.category);
+  if(draft.category==="other"||!(reviewedFacets?.type||inferredFacets?.type)){
+    response.status(400).json({error:"Choose a valid department and product type before importing.",code:"CLASSIFICATION_REQUIRED"});return;
   }
   if (!draft.source_url || !/^https:\/\//i.test(draft.source_url)) {
     response.status(400).json({ error: "A valid HTTPS source URL is required." });
