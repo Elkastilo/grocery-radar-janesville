@@ -154,12 +154,12 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  const unknownCandy=catalogClassification({name:"Mystery Gift Box",retailer_description:"These are peelable gummy cubes.",department:"Snacks"},"aldi");
  assert.equal(unknownCandy.catalog_category,"snacks");assert.equal(unknownCandy.catalog_facets.type,"Candy & Chocolate");
  const {mergeCategoryProductDetails,detailIdentityMatches}=require("../src/categoryImporter");
- const listing={fields:{name:"Mystery Gift Box",price:3.29,product_url:"https://www.aldi.us/store/aldi/products/123-mystery-gift-box",catalog_category:"snacks",catalog_facets:null,classification_review_reason:"Unrecognized"},confidence:{name:"high",price:"high"},warnings:[]};
+ const mysteryListing={fields:{name:"Mystery Gift Box",price:3.29,product_url:"https://www.aldi.us/store/aldi/products/123-mystery-gift-box",catalog_category:"snacks",catalog_facets:null,classification_review_reason:"Unrecognized"},confidence:{name:"high",price:"high"},warnings:[]};
  const detail={fields:{name:"Mystery Gift Box",price:4.99,retailer_description:"These are peelable gummy cubes."},confidence:{name:"high",price:"medium",retailer_description:"high"}};
- const enriched=mergeCategoryProductDetails(listing,detail);
+ const enriched=mergeCategoryProductDetails(mysteryListing,detail);
  assert.equal(enriched.fields.price,3.29);assert.equal(enriched.fields.catalog_facets.type,"Candy & Chocolate");
- assert.equal(detailIdentityMatches(listing.fields,{...detail.fields,name:"Another Product"}),false);
- assert.equal(mergeCategoryProductDetails(listing,{...detail,fields:{...detail.fields,name:"Another Product"}}).fields.retailer_description,undefined);
+ assert.equal(detailIdentityMatches(mysteryListing.fields,{...detail.fields,name:"Another Product"}),false);
+ assert.equal(mergeCategoryProductDetails(mysteryListing,{...detail,fields:{...detail.fields,name:"Another Product"}}).fields.retailer_description,undefined);
  const frozenUrl="https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all";
  const examples=[
  ["Appetitos Mozzarella Cheese Sticks","Dairy","Appetizers & Snacks","Mozzarella Sticks"],
