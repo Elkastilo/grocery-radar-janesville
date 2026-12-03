@@ -28,6 +28,7 @@ function inferGroceryCategory(value) {
   if (/\b(?:toilet paper|paper towels?|trash bags?|garbage bags?|laundry detergent|dish soap|dishwasher tablets?|fabric softener|cleaning wipes|bleach|disinfectant|all purpose cleaner|aluminum foil|plastic wrap)\b/.test(name)) return "household";
   if (/\b(?:shampoo|conditioner|toothpaste|toothbrush(?:es)?|deodorant|body wash|hand soap|mouthwash|razors?|sunscreen|vitamins?|tampons?|facial tissues)\b/.test(name)) return "health / personal care";
   if (/\b(?:frozen|ice cream|ice pops?|popsicles?|sherbet|gelato)\b/.test(name)) return "frozen";
+  if (/\bcorn\s*dogs?\b/.test(name) && !/\b(?:mix|batter|seasoning|flavou?red|ready to eat)\b/.test(name)) return "frozen";
   if (/\b(?:ready to eat|rotisserie chicken|guacamole|hummus|prepared salad|deli salad|sushi|meal kit)\b/.test(name)) return "prepared food";
   // A snack product is not a pantry staple just because its ingredients include rice.
   if (/\b(?:rice cakes?|rice snacks?|rice crisps?|rice crackers?|cheese puffs?|cheese curls?|chocolate candies|peanut butter cups?|chocolate covered pretzels?|gummy candy)\b/.test(name)) return "snacks";
