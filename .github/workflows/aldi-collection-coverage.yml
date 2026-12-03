@@ -1,0 +1,23 @@
+name: ALDI collection coverage verification
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  collection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NODE_ENV: test
+      EMAIL_TEST_MODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: node --check server.js && node --check public/admin.js
+      - run: node scripts/test-aldi-collection-coverage.js
+      - run: npm run test:product-importer
+      - run: npm run build:all
