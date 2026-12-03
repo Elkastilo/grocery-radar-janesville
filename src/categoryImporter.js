@@ -203,18 +203,43 @@ function categoryFromRetailerLabel(value) {
   return category !== "other" && CATEGORIES.includes(category) ? category : "";
 }
 
+// Specific product-type taxonomy outranks broad merchandising departments.
+const SPECIFIC_RETAILER_TYPES = [
+  ["frozen", /^(?:frozen (?:foods?|meals?|entrees?|pizzas?|appetizers?|snacks?|fruit|vegetables?|seafood|meat|poultry|bread|desserts?|breakfast foods?)|ice cream(?: & (?:desserts|novelties))?|ice cream novelties)$/],
+  ["prepared food", /^(?:refrigerated dips(?: & spreads)?|deli dips(?: & spreads)?|tzatziki|hummus|deli salads?|prepared salads?|prepared meals?|deli meats?|rotisserie chicken)$/],
+  ["dairy", /^(?:refrigerated desserts?|refrigerated puddings?|cream cheese|spreadable cheese|yogurt|yoghurt|milk|eggs|cheese|butter & margarine)$/],
+  ["snacks", /^(?:candy(?: & chocolate)?|chocolate candy|gummy candy|gummies|caramels|hard candy|chewy candy|fruit chews|meat snacks|jerky|snack cakes|rice snacks|potato chips|tortilla chips|pretzels|crackers|popcorn|trail mix)$/],
+  ["pantry", /^(?:pasta sauce|canned (?:foods?|fruit|vegetables?|beans|fish|meat)|dried pasta|dry pasta|rice & grains|baking supplies|herbs & spices|oils & vinegars|shelf.stable meals)$/],
+  ["drinks", /^(?:fruit juice|vegetable juice|sparkling water|bottled water|energy drinks|sports drinks|soft drinks|coffee|tea)$/],
+  ["bakery", /^(?:fresh bread|bakery bread|buns & rolls|bagels|english muffins|bakery pastries)$/],
+  ["produce", /^(?:fresh (?:fruit|vegetables?|herbs|mushrooms)|fresh.cut fruit|fresh.cut vegetables)$/],
+  ["meat", /^(?:fresh (?:beef|pork|chicken|turkey|fish|seafood|meat|poultry)|ground beef|ground turkey|beef steaks|pork chops)$/],
+  ["household", /^(?:laundry detergent|dishwashing detergent|paper products|cleaning supplies|trash bags|household cleaners)$/],
+  ["health / personal care", /^(?:oral care|hair care|skin care|deodorant|first aid|personal hygiene)$/],
+  ["baby", /^(?:baby food|infant formula|diapers|baby wipes)$/],
+  ["pet", /^(?:dog food|cat food|dog treats|cat treats|cat litter|pet supplies)$/]
+];
+function specificRetailerDepartments(fields={}) {
+  const values=[fields.product_type,fields.subcategory,...String(fields.category||"").split(/\s*[>›|]\s*/)].map(v=>clean(v,100).toLowerCase().replace(/\band\b/g,"&"));
+  const matches=new Set();
+  for(const value of values)for(const [department,pattern] of SPECIFIC_RETAILER_TYPES)if(pattern.test(value))matches.add(department);
+  return [...matches];
+}
+function classificationEvidence(fields={},adapter) {
+  const collection=String(fields.collection_context||"").toLowerCase();
+  if(adapter==="aldi"&&isAldiFrozenCollection(collection))return {department:"frozen",source:"dedicated_collection"};
+  if(frozenDessertType(fields))return {department:"frozen",source:"frozen_product_identity"};
+  const types=specificRetailerDepartments(fields);
+  const identity=snackProductIdentity(fields);
+  if(identity)return {department:identity.department,source:"product_identity",conflict:types.some(t=>t!==identity.department)?"Product identity and retailer product type disagree.":""};
+  if(types.length===1)return {department:types[0],source:"retailer_product_type"};
+  if(types.length>1)return {department:"",source:"conflicting_retailer_types",conflict:"Retailer product types disagree."};
+  return null;
+}
+
 function importedProductCategory(fields = {}, adapter) {
-  // ALDI's dedicated department collections are stronger evidence than ingredient
-  // keywords or generic merchandising labels on individual records.
-  // Never infer a department from a mixed/promotional collection.
-  const collection = String(fields.collection_context || "").toLowerCase();
-  if (adapter === "aldi" && isAldiFrozenCollection(collection)) return "frozen";
-  if (frozenDessertType(fields)) return "frozen";
-  // The retailer snack collection is mixed: explicit product identity outranks broad merchandising labels.
-  if (adapter === "aldi" && /^rc-(?:all-snacks-candy|snacks-candy(?:-all)?|more-snacks(?:-[a-z0-9]+)*)(?:-\d+)?$/.test(collection)) {
-    const identity=snackProductIdentity(fields);
-    if(identity) return identity.department;
-  }
+  const evidence=classificationEvidence(fields,adapter);
+  if(evidence?.department) return evidence.department;
   for (const value of [fields.department, ...String(fields.category || "").split(/\s*[>›|]\s*/)]) {
     const category = categoryFromRetailerLabel(value);
     if (category) return category;
@@ -237,7 +262,8 @@ function catalogClassification(fields, adapter) {
   const retailerPath = String(fields.category || "").split(/\s*[>›|]\s*/);
   if (categoryFromRetailerLabel(retailerPath[0]) === category) retailerPath.shift();
   const catalog_facets = suggestCatalogFacets({ ...fields, category: retailerPath.join(" > ") }, category);
-  return { ...fields, catalog_category: category, catalog_facets, meat_classification: category === "meat" ? catalog_facets : null };
+  const evidence=classificationEvidence(fields,adapter);
+  return { ...fields, catalog_category: category, catalog_facets, meat_classification: category === "meat" ? catalog_facets : null, classification_source:evidence?.source || "department_or_name_inference", classification_review_reason:evidence?.conflict || (!catalog_facets?.type || category==="other" ? "Unrecognized product type; review retailer evidence." : "") };
 }
 
 function extractCategory(htmlInput, pageUrl, stores = [], requestedMax = 25, options = {}) {
