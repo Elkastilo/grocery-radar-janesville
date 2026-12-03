@@ -149,6 +149,12 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  ["Cat Carrier","Beds & Travel","Carriers"],
  ["Dog Shampoo","Grooming & Hygiene","Bath Products"]
  ];
+ const petListing=extractCategory("<title>All Pet Supplies</title>","https://www.aldi.us/store/aldi/collections/rc-all-pet-supplies",[],50,{aldiCollection:reply(petCases.map(([name],i)=>({...item(900+i,name),department:"Pet Supplies"})),false)});
+ assert.equal(petListing.products.length,petCases.length);
+ for(const [i,[name,type,cut]] of petCases.entries()){
+   assert.equal(petListing.products[i].fields.catalog_category,"pet",name);
+   assert.deepEqual(petListing.products[i].fields.catalog_facets,{animal:"",type,cut},name);
+ }
  const {petProductIdentity}=require("../src/groceryCategory");
  const {cleanCatalogFacets}=require("../src/catalogFacets");
  for(const [name,type,cut] of petCases){
@@ -163,6 +169,7 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(petProductIdentity({name:"Baking Soda"}),null);
  assert.equal(petProductIdentity({name:"Plain Chicken Breast"}),null);
  assert.equal(catalogClassification({name:"Mystery Pet Product",collection_context:"rc-all-pet-supplies"},"aldi").catalog_facets,null);
+ assert.ok(catalogClassification({name:"Heart To Tail Premium Adult Cat Food Indoor Formula"},"aldi").classification_review_reason);
  assert.equal(catalogClassification({name:"Frozen Dog Treats",collection_context:"rc-all-pet-supplies"},"aldi").catalog_category,"pet");
  assert.equal(catalogClassification({name:"Fit & Active Cheddar Cheese Rice Snacks"},"aldi").catalog_category,"snacks");
 
