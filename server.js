@@ -21,7 +21,7 @@ const { MAX_CATEGORY_PRODUCTS, CATEGORY_PRODUCT_CHOICES, CATEGORY_ENRICHMENT_MAX
 const { groceryStoreRetailerMetadata, walmartDepartmentForSource, walmartStoreDepartmentUrl } = require("./src/retailerStores");
 const { parseWalmartStoreUrl } = require("./src/importers/walmart");
 const { resolveAdapter, supportMatrix } = require("./src/importers/registry");
-const { aldiCollectionRequest } = require("./src/importers/aldi");
+const { aldiCollectionRequest, fetchAldiFullCollection, ALDI_FULL_COLLECTION_LIMIT } = require("./src/importers/aldi");
 let tesseract = null;
 let sharp = null;
 
@@ -18259,7 +18259,9 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
     const requestedResolution = resolveAdapter(requestedUrl);
     if (!requestedResolution.retailer) { response.status(400).json({ error: "Unsupported retailer. Use a supported retailer product, category, or search URL.", code: "UNSUPPORTED_RETAILER" }); return; }
     const stores = await all("SELECT id, name, address, city, state FROM stores WHERE active = 1 ORDER BY name");
-    const maxProducts = CATEGORY_PRODUCT_CHOICES.includes(Number(request.body.max_products)) ? Number(request.body.max_products) : 25;
+    const fullCollection = request.body.max_products === "all";
+    if (fullCollection && requestedResolution.adapter !== "aldi") { response.status(400).json({ error: "Entire collection mode is currently supported for ALDI collection URLs. Choose a limited batch for other retailers.", code: "FULL_COLLECTION_UNSUPPORTED" }); return; }
+    const maxProducts = fullCollection ? ALDI_FULL_COLLECTION_LIMIT : CATEGORY_PRODUCT_CHOICES.includes(Number(request.body.max_products)) ? Number(request.body.max_products) : 25;
     const hint = categoryUrlHint(requestedUrl);
     const fetched = hint === "category" ? await safeCategoryRemoteFetch(requestedUrl) : await safeRemoteFetch(requestedUrl);
     const finalResolution = resolveAdapter(fetched.url);
@@ -18271,14 +18273,19 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
     let aldiCollection = null;
     if (finalResolution.adapter === "aldi" && hint === "category") {
       try {
-        const request = aldiCollectionRequest(fetched.body, fetched.url, maxProducts, crypto.randomUUID());
-        const apiResponse = await safeRemoteJsonFetch(request.url, { headers: { Cookie: responseCookies(fetched.headers), Referer: fetched.url } });
-        aldiCollection = { ...JSON.parse(apiResponse.body), __aldiContext: request.context };
+        const pageViewId = crypto.randomUUID();
+        const fetchWindow = async (count, remainingMs) => {
+          const collectionRequest = aldiCollectionRequest(fetched.body, fetched.url, count, pageViewId);
+          const apiResponse = await safeRemoteJsonFetch(collectionRequest.url, { headers: { Cookie: responseCookies(fetched.headers), Referer: fetched.url }, totalTimeoutMs: Math.min(CATEGORY_DEFAULTS.totalTimeoutMs, remainingMs || CATEGORY_DEFAULTS.totalTimeoutMs) });
+          return { ...JSON.parse(apiResponse.body), __aldiContext: collectionRequest.context };
+        };
+        aldiCollection = fullCollection ? await fetchAldiFullCollection(fetchWindow, fetched.url) : await fetchWindow(maxProducts);
       } catch (error) {
         console.warn("product_importer_aldi_collection_unavailable", JSON.stringify({ host: new URL(fetched.url).hostname, stage: "collection_api", code: error.code || "FETCH_FAILED", status: error.statusCode || null }));
       }
     }
     const analysis = analyzePage(fetched.body, fetched.url, stores, { maxProducts, aldiCollection });
+    if (fullCollection && !aldiCollection) { analysis.collection_coverage = { complete:false, scope:"full_collection", stop_reason:"retailer_request_failed" }; analysis.warnings.push("ALDI collection retrieval failed; any fallback rows are partial. Retry or review the retailer manually."); }
     if (analysis.url_type === "category" && analysis.adapter === "aldi" && aldiCollection?.errors?.length) {
       analysis.warnings.push("ALDI returned incomplete collection data. Rows without a verified price need manual review; retry if many prices are missing.");
     }
@@ -18336,7 +18343,7 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
         message: `${analysis.detected_count} product${analysis.detected_count === 1 ? "" : "s"} detected. Review and select pending imports.`,
         url_type: "category",
         category: analysis,
-        limits: { allowed_product_counts: CATEGORY_PRODUCT_CHOICES, maximum_products: MAX_CATEGORY_PRODUCTS, response_bytes: CATEGORY_DEFAULTS.maxBytes, automatic_enrichment_requests: CATEGORY_ENRICHMENT_MAX_REQUESTS, enrichment_concurrency: CATEGORY_ENRICHMENT_CONCURRENCY },
+        limits: { allowed_product_counts: CATEGORY_PRODUCT_CHOICES, maximum_products: MAX_CATEGORY_PRODUCTS, maximum_aldi_collection_products: ALDI_FULL_COLLECTION_LIMIT, response_bytes: CATEGORY_DEFAULTS.maxBytes, automatic_enrichment_requests: CATEGORY_ENRICHMENT_MAX_REQUESTS, enrichment_concurrency: CATEGORY_ENRICHMENT_CONCURRENCY },
         image_policy: "Retailer images are fetched through a bounded SSRF-safe sanitizer for same-origin previews. Only selected images are stored as private pending assets."
       });
       logImporterDiagnostic(analysis, fetched, "ok");
