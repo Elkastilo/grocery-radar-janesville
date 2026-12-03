@@ -84,6 +84,10 @@ async function main() {
 
   const aldiCollection = extractAldiCollection({ data: { collectionProducts: { items: [{ productId: "aldi-werther", evergreenUrl: "aldi-werther-hard-caramel", name: "Werther's Original Hard Caramel", size: "8.1 oz", legacyId: "0001", brandName: "Werther's Original", viewSection: { itemImage: { url: "https://images.example.test/werther.jpg" } }, price: { viewSection: { itemCard: { priceString: "$3.05", fullPriceString: "reg. $3.85" } } } }] } } }, "https://www.aldi.us/store/aldi/collections/rc-price-drops", 10).products[0];
   assert.equal(aldiCollection.fields.name, "Werther's Original Hard Caramel");
+  assert.equal(aldiCollection.fields.gtin,"","Legacy ALDI platform ID must not be stored as a GTIN.");
+  const barcodeFixture=extractAldiCollection({data:{collectionProducts:{items:[{productId:"barcode-test",name:"Test candy",size:"6 oz",gtin:"049000028904",description:"Example retailer product description",price:{viewSection:{itemCard:{priceString:"$3.29"}}}}]}}},"https://www.aldi.us/store/aldi/collections/rc-price-drops",10).products[0];
+  assert.equal(barcodeFixture.fields.gtin,"049000028904");
+  assert.equal(barcodeFixture.fields.retailer_description,"Example retailer product description");
   assert.equal(aldiCollection.fields.price, 3.05);
   assert.equal(aldiCollection.fields.regular_price, 3.85);
   assert.equal(aldiCollection.fields.raw_size_text, "8.1 oz");
@@ -763,6 +767,18 @@ async function main() {
   const readinessRow = { dataset: { hasDuplicates: "false" }, querySelectorAll(selector) { assert.equal(selector, "[name]"); return readinessControls; } };
   readinessControls.push({ name: "product_url", type: "url", value: "https://www.walmart.com/ip/fresh-strawberries/3002" });
   assert.equal(importerRowReadiness(readinessRow).ready, true);
+  readinessRow.dataset.categoryProduct="0";
+  const departmentControl=readinessControls.find(control=>control.name==="category");
+  if(departmentControl)departmentControl.value="produce";else readinessControls.push({name:"category",type:"select-one",value:"produce"});
+  assert.ok(importerRowReadiness(readinessRow).reasons.includes("classification_required"));
+  readinessControls.push({name:"catalog_type",type:"text",value:"Berries"});
+  assert.equal(importerRowReadiness(readinessRow).ready,true);
+  readinessRow.dataset.classificationConflict="true";
+  assert.ok(importerRowReadiness(readinessRow).reasons.includes("classification_confirmation_required"));
+  readinessControls.push({name:"confirm_classification",type:"checkbox",checked:true});
+  assert.equal(importerRowReadiness(readinessRow).ready,true);
+  delete readinessRow.dataset.categoryProduct;
+  delete readinessRow.dataset.classificationConflict;
   readinessControls.find((control) => control.name === "price").value = "";
   assert.deepEqual(importerRowReadiness(readinessRow).reasons, ["price_required"]);
   readinessControls.find((control) => control.name === "price").value = "2.46";
