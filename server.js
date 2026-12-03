@@ -8,7 +8,7 @@ const express = require("express");
 const bcrypt = require("bcrypt");
 const session = require("express-session");
 const multer = require("multer");
-const { cleanCatalogFacets } = require("./src/catalogFacets");
+const { cleanCatalogFacets, suggestCatalogFacets } = require("./src/catalogFacets");
 const { classifyMeat } = require("./src/meatClassification");
 const { inferIntakeCategory } = require("./src/groceryCategory");
 const { securityHeaders } = require("./src/securityHeaders");
@@ -542,15 +542,19 @@ function calculateConfidence(proofType, verificationCount, disputeCount) {
 
 function publicCatalogFacets(row, name) {
   const saved = parseMetadataJson(row.product_attributes_json).import_classification;
-  if (saved?.department === row.category) return cleanCatalogFacets(saved, row.category);
-  return row.category === "meat" ? classifyMeat(name) : null;
+  const existing = saved?.department === row.category ? cleanCatalogFacets(saved, row.category) : null;
+  // New reviewed classifications are authoritative; legacy retailer labels are upgraded on read.
+  if (saved?.version === 2 && existing) return existing;
+  return suggestCatalogFacets({ name }, row.category) || existing;
 }
 
 function pendingCatalogFacets(input, department) {
-  if (!["catalog_animal", "catalog_type", "catalog_cut"].some((key) => Object.hasOwn(input, key))) return null;
-  return JSON.stringify({ department, ...cleanCatalogFacets({
+  const supplied = cleanCatalogFacets({
     animal: input.catalog_animal, type: input.catalog_type, cut: input.catalog_cut
-  }, department) });
+  }, department);
+  const inferred = suggestCatalogFacets({ name: input.name || input.item_name }, department);
+  const facets = supplied || inferred;
+  return facets ? JSON.stringify({ department, version: 2, ...facets }) : null;
 }
 
 function formatReport(row) {
@@ -9412,6 +9416,39 @@ app.get("/api/search", asyncRoute(async (request, response) => {
     `;
   }
 
+  const productFilter = productSearchFilter(q);
+  const productFilters = ["products.status = 'active'", productFilter.clause];
+  const productParams = [...productFilter.params];
+
+  if (shopperCategories.length) {
+    productFilters.push(`products.category IN (${shopperCategories.map(() => "?").join(", ")})`);
+    productParams.push(...shopperCategories);
+  }
+
+  // Derive options from lightweight catalog rows before the display limits.
+  // JSON arrays avoid SQLite's variable-count limit for large departments.
+  const facetKeys = ["animal", "type", "cut"];
+  const wanted = Object.fromEntries(facetKeys.map(key => [key, cleanText(request.query["catalog_" + key], 56)]));
+  const facetOptions = new Map();
+  if (shopperCategories.length) {
+    const [productRows, reportRows] = await Promise.all([
+      all(`SELECT products.id, products.display_name, products.category, products.product_attributes_json FROM products WHERE ${productFilters.join(" AND ")}`, productParams),
+      all(`SELECT pr.id, pr.item_name, pr.category, products.display_name, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
+    ]);
+    const collect = rows => rows.filter(row => {
+      const facets = publicCatalogFacets(row, row.display_name || row.item_name);
+      if (facets?.type || facets?.animal) facetOptions.set(JSON.stringify(facets), facets);
+      return facetKeys.every(key => !wanted[key] || facets?.[key] === wanted[key]);
+    }).map(row => row.id);
+    const matchingProducts = collect(productRows);
+    const matchingReports = collect(reportRows);
+    if (facetKeys.some(key => wanted[key])) {
+      productFilters.push("products.id IN (SELECT value FROM json_each(?))");
+      productParams.push(JSON.stringify(matchingProducts));
+      filters.push("pr.id IN (SELECT value FROM json_each(?))");
+      params.push(JSON.stringify(matchingReports));
+    }
+  }
   const reports = await all(
     `
       ${reportSelectWithProduct()}
@@ -9421,15 +9458,6 @@ app.get("/api/search", asyncRoute(async (request, response) => {
     `,
     params
   );
-
-  const productFilter = productSearchFilter(q);
-  const productFilters = ["products.status = 'active'", productFilter.clause];
-  const productParams = [...productFilter.params];
-
-  if (shopperCategories.length) {
-    productFilters.push(`products.category IN (${shopperCategories.map(() => "?").join(", ")})`);
-    productParams.push(...shopperCategories);
-  }
 
   const products = await all(
     `
@@ -9451,6 +9479,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   response.json({
     products: enrichedProducts.map(formatPublicProduct),
     reports: enrichedReports.map(formatPublicReport),
+    catalog_facets: [...facetOptions.values()],
     search: { normalized_query: searchResolution.normalized, matched_alias: searchResolution.alias ? searchResolution.effective : "" }
   });
 }));
@@ -20018,7 +20047,7 @@ app.get("/api/admin/products/duplicates", requireAdminAccess, requireLoggedInAdm
 }));
 app.get("/api/admin/catalog-health", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), asyncRoute(async (request,response) => {
   const [products,reports,candidates,conflicts] = await Promise.all([
-    all("SELECT p.id,p.display_name,p.category,p.default_size_text,EXISTS(SELECT 1 FROM product_images i WHERE i.product_id=p.id AND i.status='approved') AS has_image,EXISTS(SELECT 1 FROM price_reports pr WHERE pr.product_id=p.id AND " + publicPriceEligibilitySql("pr") + ") AS has_current_price FROM products p WHERE p.status='active' ORDER BY p.id"),
+    all("SELECT p.id,p.display_name,p.category,p.default_size_text,p.product_attributes_json,EXISTS(SELECT 1 FROM product_images i WHERE i.product_id=p.id AND i.status='approved') AS has_image,EXISTS(SELECT 1 FROM price_reports pr WHERE pr.product_id=p.id AND " + publicPriceEligibilitySql("pr") + ") AS has_current_price FROM products p WHERE p.status='active' ORDER BY p.id"),
     all("SELECT pr.id,pr.product_id,pr.item_name,pr.price,pr.unit,pr.unit_price,pr.comparison_price,pr.comparison_unit,pr.size_text,pr.estimated_item_price,s.name AS store_name FROM price_reports pr JOIN products p ON p.id=pr.product_id AND p.status='active' LEFT JOIN stores s ON s.id=pr.store_id WHERE pr.status='approved' ORDER BY pr.id DESC"),
     catalogDuplicateCandidates(),get("SELECT COUNT(*) AS count FROM product_barcode_conflicts WHERE status='open'")
   ]);
@@ -20029,6 +20058,7 @@ app.get("/api/admin/catalog-health", requireAdminAccess, requireLoggedInAdminAct
     const suggested=inferIntakeCategory(p.display_name);
     if(suggested!=="other" && suggested!==p.category && !(suggested==="health / personal care" && p.category==="personal care")) add("category",{...base,detail:(p.category || "Uncategorized")+" → suggested "+suggested});
     else if(!p.category || p.category==="other") add("category",{...base,detail:"Category needs manual review"});
+    else if(!publicCatalogFacets(p,p.display_name)?.type) add("category",{...base,detail:"Product type needs classification in " + p.category});
     if(!p.has_image) add("image",{...base,detail:"No approved product image"});
     if(!p.has_current_price) add("price",{...base,detail:"No currently eligible approved price; may be missing or outdated"});
     if(!String(p.default_size_text || "").trim()) add("size",{...base,detail:"Package size missing"});
