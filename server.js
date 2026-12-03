@@ -79,6 +79,7 @@ const {
   sendSnowyReply
 } = require("./src/email");
 const { calculateUnitPrice, formatUnitPrice } = require("./src/unitPrice");
+const { urlImportPriceFields, shopperPriceBasis } = require("./src/shelfPriceBasis");
 const {
   cleanStoreProductLocation,
   hasStoreProductLocation,
@@ -1161,21 +1162,6 @@ function validateImportRowStatus(value, fallback = "import_draft") {
 }
 
 // The package size is not the number of packages being sold.
-function urlImportPriceFields(input, currentPrice) {
-  const price = parseImportNumber(currentPrice);
-  const unit = normalizePriceUnit(input.unit || "");
-  const itemSize = parseImportNumber(input.item_size);
-  const packageCount = parseImportNumber(input.quantity) || 1;
-  const explicitUnit = normalizePriceUnit(input.comparison_unit || input.unit_price_unit || "");
-  const explicitPrice = parseImportNumber(input.comparison_price ?? input.unit_price);
-  const variableWeight = parseImportNumber(input.estimated_item_price) > 0 && explicitUnit === "lb";
-  if (variableWeight) return { quantity: 1, unit: "lb", comparison_price: price, comparison_unit: "lb", price_basis: "per_lb" };
-  if (price > 0 && ["oz", "fl oz"].includes(unit) && itemSize > 1 && packageCount > 0) {
-    const totalSize = itemSize * packageCount;
-    return { quantity: totalSize, unit, comparison_price: explicitPrice > 0 && explicitUnit === unit ? explicitPrice : Number((price / totalSize).toFixed(4)), comparison_unit: unit, price_basis: "package" };
-  }
-  return { comparison_price: explicitPrice > 0 ? explicitPrice : price, comparison_unit: explicitUnit || (["oz", "fl oz"].includes(unit) ? "package" : unit || "each") };
-}
 
 function cleanImportRowDraft(body = {}) {
   const storeId = Number.parseInt(body.store_id, 10);
@@ -1910,6 +1896,7 @@ function formatProduct(row) {
     best_price: hasCurrentPrice ? Number(row.best_price) : null,
     best_price_unit: hasCurrentPrice ? normalizePriceUnit(row.best_price_unit || "") : null,
     best_price_basis: hasCurrentPrice ? (row.best_price_basis || "") : "",
+    best_price_display_basis: hasCurrentPrice ? shopperPriceBasis({price_basis:row.best_price_basis,verification_source:row.best_verification_source}) : "",
     best_estimated_item_price: hasCurrentPrice ? parsePrice(row.best_estimated_item_price) : null,
     best_approximate_item_weight: hasCurrentPrice ? parseImportNumber(row.best_approximate_item_weight) : null,
     best_approximate_item_weight_unit: hasCurrentPrice ? normalizePriceUnit(row.best_approximate_item_weight_unit || "") : "",
@@ -2039,6 +2026,7 @@ function productSelectColumns(alias = "products", sort = "") {
       ORDER BY ${order} LIMIT 1
     ) AS best_price_size_text,
     ${bestReportColumn("price_basis")},
+    ${bestReportColumn("verification_source")},
     ${bestReportColumn("estimated_item_price")},
     ${bestReportColumn("approximate_item_weight")},
     ${bestReportColumn("approximate_item_weight_unit")},
