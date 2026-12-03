@@ -544,7 +544,7 @@ function publicCatalogFacets(row, name) {
   const saved = parseMetadataJson(row.product_attributes_json).import_classification;
   const existing = saved?.department === row.category ? cleanCatalogFacets(saved, row.category) : null;
   // New reviewed classifications are authoritative; legacy retailer labels are upgraded on read.
-  if (saved?.version === 2 && existing) return existing;
+  if (Number(saved?.version) >= 2 && existing) return existing;
   return suggestCatalogFacets({ name }, row.category) || existing;
 }
 
@@ -18260,8 +18260,10 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
     }
     const products = await all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000");
     const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000");
+    const classificationRules = await catalogClassificationRules();
     if (analysis.url_type === "category") {
       analysis.products = analysis.products.map((item) => {
+        item = {...item,fields:applyCatalogRules(item.fields,classificationRules)};
         const duplicateCandidates = findDuplicateCandidates(item.fields, products, priorImports, analysis.retailer.store_id);
         return {
           ...item,
@@ -18299,6 +18301,7 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
       return;
     }
     const extraction = analysis.extraction;
+    extraction.fields = applyCatalogRules(extraction.fields,classificationRules);
     const duplicates = findDuplicateCandidates(extraction.fields, products, priorImports, extraction.retailer.store_id);
     extraction.readiness = productImportReadiness(extraction.fields, { storeId: extraction.retailer.store_id, retailerRecognized: extraction.retailer.recognized, hasDuplicates: duplicates.length > 0, locationConfirmable: Boolean(extraction.retailer.store_id) });
     response.json({
@@ -18340,6 +18343,7 @@ app.post("/api/admin/product-url-imports/enrich", requireAdminAccess, requireLog
       all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000"),
       all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, imports.approved_product_id AS product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000")
     ]);
+    merged.fields = applyCatalogRules(merged.fields,await catalogClassificationRules());
     merged.duplicate_candidates = findDuplicateCandidates(merged.fields, products, priorImports, storeId);
     merged.readiness = productImportReadiness(merged.fields, { storeId, retailerRecognized: true, hasDuplicates: merged.duplicate_candidates.length > 0, duplicateDecision: cleanText(request.body.duplicate_decision, 40), locationConfirmable: Number.isInteger(storeId) && storeId > 0 });
     response.json({ message: merged.readiness.ready ? "Details updated. This product is ready for review." : "Details updated, but required information is still missing.", product: merged });
@@ -18526,7 +18530,7 @@ app.post("/api/admin/product-url-imports/:id/approve", requireAdminAccess, requi
     await run(`UPDATE products SET product_attributes_json = json_set(
       CASE WHEN json_valid(product_attributes_json) THEN product_attributes_json ELSE '{}' END,
       '$.import_classification', json(?)), updated_by=?, updated_at=?
-      WHERE id=? AND status != 'merged' AND category=?`,
+      WHERE id=? AND status != 'merged' AND category=? AND (CASE WHEN json_valid(product_attributes_json) THEN COALESCE(json_extract(product_attributes_json,'$.import_classification.version'),0) ELSE 0 END)<3`,
     [imported.catalog_facets_json, request.adminUser.id, new Date().toISOString(), approval.product_id, reviewedCategory]);
   }
   const approvedAt = new Date().toISOString();
@@ -20089,6 +20093,79 @@ app.get("/api/categories", asyncRoute(async (request, response) => {
   response.json({ categories: roots, publication_requires_category: false });
 }));
 
+
+// Classification management never changes product IDs, prices, or retailer source evidence.
+function catalogRulePhrase(value) {
+  return cleanText(value,100).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
+}
+async function catalogClassificationRules() {
+  return all("SELECT id,department,phrase,animal,type,cut FROM catalog_classification_rules ORDER BY length(phrase) DESC,id DESC LIMIT 500");
+}
+function applyCatalogRules(fields,rules) {
+  const name=" "+catalogRulePhrase(fields.name)+" ";
+  const rule=rules.find(row=>row.department===fields.catalog_category && name.includes(" "+row.phrase+" "));
+  return rule ? {...fields,catalog_facets:{animal:rule.animal,type:rule.type,cut:rule.cut},classification_source:"manager_rule"} : fields;
+}
+app.get("/api/admin/catalog-intelligence",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const rows=await all("SELECT id,display_name,category,preferred_brand,default_size_text,product_attributes_json FROM products WHERE status='active' ORDER BY display_name,id");
+  const groups=new Map();
+  const department=cleanText(request.query.department,40);
+  const type=cleanText(request.query.type,56);
+  const cut=cleanText(request.query.cut,56);
+  const query=cleanText(request.query.q,100).toLowerCase();
+  const offset=Math.max(0,Math.min(100000,Number.parseInt(request.query.offset,10)||0));
+  const matches=[];
+  for(const row of rows){
+    const facets=publicCatalogFacets(row,row.display_name)||{};
+    const group={department:row.category||"other",animal:facets.animal||"",type:facets.type||"",cut:facets.cut||""};
+    const key=JSON.stringify(group);
+    if(!groups.has(key)) groups.set(key,{...group,count:0});
+    groups.get(key).count++;
+    if((!department||group.department===department)&&(!type||group.type===type)&&(!cut||group.cut===cut)&&(!query||[row.display_name,row.preferred_brand,row.default_size_text].join(" ").toLowerCase().includes(query))) matches.push({id:row.id,name:row.display_name,brand:row.preferred_brand,size:row.default_size_text,...group});
+  }
+  const rules=await catalogClassificationRules();
+  response.setHeader("Cache-Control","no-store");
+  response.json({groups:[...groups.values()],departments:[...new Set(rows.map(row=>row.category))].sort(),total:matches.length,products:matches.slice(offset,offset+100),rules});
+}));
+app.post("/api/admin/catalog-intelligence/classify",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const department=cleanText(request.body.department,40);
+  const facets=cleanCatalogFacets({animal:request.body.animal,type:request.body.type,cut:request.body.cut},department);
+  const ids=[...new Set((Array.isArray(request.body.ids)?request.body.ids:[]).map(Number).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!CATEGORIES.includes(department)||department==="other"||!facets?.type||!ids.length||ids.length>100) return response.status(400).json({error:"Choose up to 100 products in one department and enter a valid category."});
+  const selected=await all("SELECT id FROM products WHERE status='active' AND category=? AND id IN (SELECT value FROM json_each(?))",[department,JSON.stringify(ids)]);
+  if(selected.length!==ids.length) return response.status(409).json({error:"All selected products must still be active in the selected department."});
+  const now=new Date().toISOString();
+  const result=await run(`UPDATE products SET product_attributes_json=json_set(CASE WHEN json_valid(product_attributes_json) THEN product_attributes_json ELSE '{}' END,'$.import_classification',json(?)),updated_by=?,updated_at=? WHERE status='active' AND category=? AND id IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify({department,version:3,...facets}),request.adminUser.id,now,department,JSON.stringify(ids)]);
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_BULK_CLASSIFY",affectedType:"product",affectedId:ids[0],metadata:{ids,department,...facets}});
+  response.json({message:result.changes+" products classified.",count:result.changes});
+}));
+app.post("/api/admin/catalog-intelligence/rules",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const department=cleanText(request.body.department,40),phrase=catalogRulePhrase(request.body.phrase);
+  const facets=cleanCatalogFacets({animal:request.body.animal,type:request.body.type,cut:request.body.cut},department);
+  if(!CATEGORIES.includes(department)||department==="other"||phrase.length<3||!facets?.type) return response.status(400).json({error:"Enter a department, a specific product-name phrase, and a valid category."});
+  const existing=await get("SELECT id FROM catalog_classification_rules WHERE department=? AND phrase=?",[department,phrase]);
+  const count=await get("SELECT COUNT(*) AS count FROM catalog_classification_rules");
+  if(!existing&&count.count>=500) return response.status(409).json({error:"The 500-rule limit is reached. Remove obsolete rules first."});
+  const now=new Date().toISOString();
+  await run(`INSERT INTO catalog_classification_rules(department,phrase,animal,type,cut,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(department,phrase) DO UPDATE SET animal=excluded.animal,type=excluded.type,cut=excluded.cut,updated_at=excluded.updated_at`,[department,phrase,facets.animal,facets.type,facets.cut,request.adminUser.id,now,now]);
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_RULE_SAVE",affectedType:"catalog_rule",affectedId:existing?.id||null,metadata:{department,phrase,...facets}});
+  response.json({message:"Rule saved for future parser suggestions."});
+}));
+app.delete("/api/admin/catalog-intelligence/rules/:id",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const id=Number(request.params.id);
+  const result=await run("DELETE FROM catalog_classification_rules WHERE id=?",[id]);
+  if(!result.changes) return response.status(404).json({error:"Rule not found."});
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_RULE_DELETE",affectedType:"catalog_rule",affectedId:id,metadata:{}});
+  response.json({message:"Rule removed; existing reviewed classifications remain unchanged."});
+}));
+app.get("/api/admin/catalog-intelligence/price-maintenance",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  // Keep evidence and source links intact. Do not fetch or republish prices without verification.
+  const rows=await all(`SELECT pr.id,pr.product_id,pr.item_name,pr.price,pr.unit,pr.source_url,pr.source_date,pr.submitted_at,pr.valid_through_date,s.name AS store_name
+    FROM price_reports pr JOIN stores s ON s.id=pr.store_id JOIN products p ON p.id=pr.product_id WHERE pr.status='approved' AND p.status='active' AND s.active=1 AND NOT EXISTS(SELECT 1 FROM price_reports newer WHERE newer.product_id=pr.product_id AND newer.store_id=pr.store_id AND newer.status='approved' AND (COALESCE(newer.source_date,newer.submitted_at)>COALESCE(pr.source_date,pr.submitted_at) OR (COALESCE(newer.source_date,newer.submitted_at)=COALESCE(pr.source_date,pr.submitted_at) AND newer.id>pr.id)))
+    ORDER BY COALESCE(pr.source_date,pr.submitted_at) ASC LIMIT 150`);
+  response.json({rows:rows.map(row=>({...row,age_days:Math.max(0,Math.floor((Date.now()-Date.parse(row.source_date||row.submitted_at))/86400000))})),note:"Oldest latest observations first. Verify source location and price before updating."});
+}));
 
 async function catalogDuplicateCandidates() {
   return all("WITH identities AS (" +
