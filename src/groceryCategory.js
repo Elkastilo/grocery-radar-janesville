@@ -63,8 +63,31 @@ function snackProductIdentity(fields={}) {
   return null;
 }
 
+// A product's form matters more than the word egg in a flavor or ingredient.
+function eggProductIdentity(fields={}) {
+  const name=String(fields.name||"").normalize("NFKC").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
+  const result=(department,type,cut="")=>({department,facets:{animal:"",type,cut}});
+  if (!/\beggs?\b/.test(name)) return null;
+  if (/\b(?:frozen|ice cream)\b/.test(name)) return null;
+  if (/\b(?:chocolate|creme|cream|candy|caramel) eggs?\b/.test(name)||/\beggs?\b.*\b(?:chocolate|candy)\b/.test(name)) return result("snacks","Candy & Chocolate","Chocolate");
+  if (/\begg noodles?\b/.test(name)) return result("pantry","Pasta & Noodles");
+  if (/\begg salad\b/.test(name)) return result("prepared food","Salads","Egg Salad");
+  if (/\b(?:egg rolls?|egg sandwiches|egg sandwich|egg bites?|egg muffins?|egg wash|egg powder|powdered eggs?|egg flavor|egg flavoured|egg flavored|eggplant|egg custard|egg cups?)\b/.test(name)) return null;
+  if (/\b(?:egg whites?|egg substitutes?|liquid eggs?|egg replacers?)\b/.test(name)) {
+    if (/\b(?:powder|powdered|dried|dry|shelf stable|baking)\b/.test(name)) return null;
+    return result("dairy","Eggs",/\begg whites?\b/.test(name)?"Egg Whites":/\b(?:substitutes?|replacers?)\b/.test(name)?"Egg Substitutes":"Liquid Eggs");
+  }
+  if (/\b(?:grade [a-z]{1,2}|cage free|free range|pasture raised|large|medium|jumbo|extra large|brown|white|organic|dozen|[0-9]+\s*(?:ct|count))\b/.test(name)&&/\beggs\b/.test(name)) {
+    if (/\b(?:sandwich(?:es)?|salad|noodles?|rolls?|bites?|muffins?|cookies?|cakes?|mix|pizza|breakfast bowls?|chocolate|candy|hard boiled|deviled|pickled)\b/.test(name)) return null;
+    return result("dairy","Eggs",/\bpasture raised\b/.test(name)?"Pasture-Raised Eggs":/\bfree range\b/.test(name)?"Free Range Eggs":/\bcage free\b/.test(name)?"Cage-Free Eggs":/\bbrown\b/.test(name)?"Brown Eggs":/\bwhite\b/.test(name)?"White Eggs":"Shell Eggs");
+  }
+  return null;
+}
+
 function inferGroceryCategory(value) {
   const name = String(value || "").normalize("NFKC").toLowerCase().replace(/[’']/g, "").replace(/[-–—]/g, " ");
+  const eggIdentity = eggProductIdentity({name});
+  if (eggIdentity) return eggIdentity.department;
   // Recognize the sold product rather than an ingredient or flavor.
   if (/\b(?:dog|cat|puppy|kitten)\s+(?:food|treats?|litter|kibble|biscuits?)\b|\bcat litter\b/.test(name)) return "pet";
   if (/\b(?:diapers?|baby wipes|infant formula|baby food)\b/.test(name)) return "baby";
@@ -93,4 +116,4 @@ function inferIntakeCategory(name) {
   return "other";
 }
 
-module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity };
+module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity };
