@@ -20,9 +20,9 @@ export default function PriceHistoryChart({history = {}}) {
   const gradient=useId()
   const [selected,setSelected]=useState(null)
   const [period,setPeriod]=useState('all')
-  const all=useMemo(()=>dailyPricePoints(history.observations),[history.observations])
+  const all=useMemo(()=>Array.isArray(history.daily_points)?history.daily_points:dailyPricePoints(history.observations),[history.daily_points,history.observations])
   const last=all.at(-1)
-  const points=period==='all'?all:all.filter(p=>Date.parse(p.date)>=Date.parse(last?.date)-Number(period)*86400000)
+  const points=period==='all'?all:all.filter(p=>Date.parse(p.date)>=Date.parse(last?.date)-(Number(period)-1)*86400000)
   const active=points.find(p=>p.date===selected)||points.at(-1)
   const rawLow=Math.min(...points.map(p=>p.price)),rawHigh=Math.max(...points.map(p=>p.price))
   const padding=Math.max((rawHigh-rawLow)*.16,rawHigh*.03,.01)
@@ -32,8 +32,8 @@ export default function PriceHistoryChart({history = {}}) {
   const y=p=>20+(high-p.price)/Math.max(.01,high-low)*168
   const line=points.map((p,i)=>(i?'L':'M')+x(p).toFixed(2)+' '+y(p).toFixed(2)).join(' ')
   return <div className="gr-history">
-    <div className="gr-panel-heading"><div><span className="gr-eyebrow"><TrendingDown size={16}/> Price intelligence</span><h2>Price history</h2></div>{history.sufficient_history&&all.length>1?<select aria-label="History display window" className="gr-compact-select" value={period} onChange={e=>{setPeriod(e.target.value);setSelected(null)}}><option value="all">Available history</option><option value="7">Last 7 observed days</option><option value="30">Last 30 observed days</option></select>:null}</div>
-    {history.sufficient_history&&points.length>=2?<><div className="gr-chart-stats">{[['Current',history.current_price],['Recent typical',history.recent_typical_price],['Recent low',history.recent_low],['Recent high',history.recent_high]].map(([label,value])=><div key={label}><span>{label}</span><strong>{cash(value)}</strong></div>)}</div>
+    <div className="gr-panel-heading"><div><span className="gr-eyebrow"><TrendingDown size={16}/> Price intelligence</span><h2>Price history</h2>{history.comparability?.unit?<p className="gr-chart-note">All chart values in dollars per {history.comparability.unit}.</p>:null}</div>{history.sufficient_history&&all.length>1?<select aria-label="History display window" className="gr-compact-select" value={period} onChange={e=>{setPeriod(e.target.value);setSelected(null)}}><option value="all">Available history</option><option value="7">Last 7 calendar days</option><option value="30">Last 30 calendar days</option></select>:null}</div>
+    {history.sufficient_history&&points.length>=2?<><div className="gr-chart-stats">{[['Current lowest',history.current_price],['Recent typical',history.recent_typical_price],['Recent low',history.recent_low],['Recent high',history.recent_high]].map(([label,value])=><div key={label}><span>{label}</span><strong>{cash(value)}</strong></div>)}</div>
     <div className="gr-chart-focus" aria-live="polite"><strong>{cash(active.price)}</strong><span>{dateLabel(active.date)} · daily median · {active.count} observation{active.count===1?'':'s'}</span></div>
     <svg className="gr-history-svg" viewBox="0 0 600 224" role="img" aria-label="Line chart showing daily median of comparable historical grocery prices">
       <defs><linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#22a765" stopOpacity=".26"/><stop offset="100%" stopColor="#22a765" stopOpacity=".02"/></linearGradient></defs>
@@ -46,7 +46,7 @@ export default function PriceHistoryChart({history = {}}) {
     </svg>
     {history.difference_percent!=null&&history.current_price!=null?<p className="gr-history-insight"><strong>{history.label}</strong><span>{Math.abs(history.difference_percent)}% {history.difference_percent<0?'below':history.difference_percent>0?'above':'difference from'} recent median · full analysis window</span></p>:null}
     <p className="gr-chart-note">Daily medians of recorded comparable prices, not a continuous store price. {history.comparability?.unit?'Basis: '+history.comparability.unit+'. ':''}Offer terms may apply. The summary covers the full analysis window.</p>
-    <details className="gr-observation-list"><summary>View recorded prices and offer terms</summary>{(history.observations||[]).map((p,i)=><div key={i}><span>{p.date} · {p.store_name||'Store '+p.store_id}{p.conditions?' · '+p.conditions:''}</span><strong>{cash(p.price)}</strong></div>)}</details>
+    <details className="gr-observation-list"><summary>View recorded prices and offer terms</summary>{history.observation_list_truncated?<p className="gr-chart-note">Showing the latest 200 individual observations; chart and summary use the full analysis window.</p>:null}{(history.observations||[]).map((p,i)=><div key={i}><span>{p.date} · {p.store_name||'Store '+p.store_id}{p.conditions?' · '+p.conditions:''}</span><strong>{cash(p.price)}</strong></div>)}</details>
     </>:<div className="gr-chart-empty"><Clock3 size={27}/><h3>{history.sufficient_history?'Not enough observations in this view':'Price history is growing'}</h3><p>{history.observation_count||0} comparable observations across {history.distinct_date_count||0} dates. A trend requires at least four observations across three dates. No sample prices are used.</p>{history.sufficient_history?<button type="button" onClick={()=>setPeriod('all')} className="btn-secondary">View available history</button>:null}</div>}
   </div>
 }
