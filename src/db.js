@@ -1941,6 +1941,14 @@ async function initDb() {
     JSON.stringify(["Dietary label claims are distinguished from verified label evidence; unknown ingredients are not treated as allergen-free."]),
     JSON.stringify(["Verified labels may still change. Always check the current package; no filter guarantees allergy safety.","Monitoring requires authorized sources and configuration. New observations never publish automatically."]),
     JSON.stringify(["Expand staff-reviewed product evidence and authorized retailer source coverage."]),"2026-12-03T18:00:00.000Z",now,now,now,"December 3, 2026 Product Intelligence"]);
+  await run(`INSERT INTO homepage_patch_notes(version_label,title,summary,added_json,changed_json,fixed_json,known_issues_json,next_focus_json,release_date,status,published_at,created_at,updated_at)
+    SELECT ?,?,?,?,?,?,?,?,?,'published',?,?,? WHERE NOT EXISTS(SELECT 1 FROM homepage_patch_notes WHERE version_label=?)`,
+    ["December 3, 2026 Market Design","A new Grocery Radar shopping experience","A refreshed green market design makes local grocery prices easier to browse and compare.",
+    JSON.stringify(["Product pages bring store comparison, product details and price history together.","Interactive price history charts show dated daily medians of comparable recorded prices, with available-history and shorter display windows.","Browse products with photographed department tiles, desktop sidebar filters, and grid or list views."]),
+    JSON.stringify(["Mobile layouts keep navigation and collapsible filters within reach. Desktop navigation uses the header instead of repeating a bottom menu.","Savings highlights and the staff Catalog Intelligence workspace now share the market design."]),
+    JSON.stringify(["Price-history summaries compare consistent price units and exclude conditional offers. Missing historical observations are not fabricated."]),
+    JSON.stringify(["Historical charts appear when at least four comparable observations across three dates exist. Some products do not yet meet this threshold.","The design uses actual catalog images and prices; visual concept mockups were illustrative."]),
+    JSON.stringify(["Continue mobile browser testing and expand comparable historical price coverage."]),"2026-12-03T19:00:00.000Z",now,now,now,"December 3, 2026 Market Design"]);
   // Public, customer-facing release note. Insert once and preserve later admin edits.
   await run(
     `INSERT INTO homepage_patch_notes (
