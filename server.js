@@ -10092,7 +10092,8 @@ function formatQualityReview(row, currentUserId = null) {
     review_date: row.review_date,
     verified_purchase: Boolean(row.verified_purchase),
     helpful_count: Number(row.helpful_count || 0),
-    is_owner: Number(currentUserId) === Number(row.user_id),
+    is_owner: Boolean(currentUserId && row.user_id) && Number(currentUserId) === Number(row.user_id),
+    guest: Boolean(row.guest),
     status: row.status,
     created_at: row.created_at,
     disclaimer: "Quality comments are community observations and may vary by purchase."
@@ -10100,32 +10101,100 @@ function formatQualityReview(row, currentUserId = null) {
 }
 
 async function publicQualitySummary(productId, storeId = null, currentUserId = null) {
-  const params = [productId];
+  const params = storeId ? [productId, storeId] : [productId];
   const storeFilter = storeId ? "AND qr.store_id = ?" : "";
-  if (storeId) params.push(storeId);
-  const reviews = await all(`
-    SELECT qr.*, users.username, stores.name AS store_name,
+  const combined = `
+    SELECT qr.id, qr.product_id, qr.store_id, qr.user_id, qr.rating, qr.tags_json,
+      qr.comment, qr.purchase_date, qr.review_date, qr.verified_purchase, qr.status, qr.created_at,
+      users.username, stores.name AS store_name, 0 AS guest,
       (SELECT COUNT(*) FROM quality_review_helpful_votes votes WHERE votes.quality_review_id = qr.id) AS helpful_count
-    FROM quality_reviews qr
-    JOIN users ON users.id = qr.user_id
-    JOIN stores ON stores.id = qr.store_id
-    WHERE qr.product_id = ? ${storeFilter}
-      AND qr.status = 'visible'
-      AND COALESCE(users.account_status, 'active') NOT IN ('suspended', 'banned', 'deleted', 'deactivated')
-    ORDER BY qr.review_date DESC, qr.id DESC LIMIT 100
-  `, params);
-  const now = Date.now();
-  const recent = reviews.filter((row) => now - new Date(row.review_date).getTime() <= 30 * 86400000);
-  const average = (rows) => rows.length ? Number((rows.reduce((sum, row) => sum + Number(row.rating), 0) / rows.length).toFixed(1)) : null;
-  return {
-    recent_rating: average(recent),
-    recent_count: recent.length,
-    all_time_rating: average(reviews),
-    all_time_count: reviews.length,
-    reviews: reviews.map((row) => formatQualityReview(row, currentUserId)),
-    disclaimer: "Quality comments are community observations and may vary by purchase."
-  };
+    FROM quality_reviews qr JOIN users ON users.id=qr.user_id JOIN stores ON stores.id=qr.store_id
+    WHERE qr.product_id=? ${storeFilter} AND qr.status='visible'
+      AND COALESCE(users.account_status,'active') NOT IN ('suspended','banned','deleted','deactivated')
+    UNION ALL
+    SELECT -qr.id, qr.product_id, qr.store_id, NULL, qr.rating, qr.tags_json, qr.comment, NULL,
+      qr.review_date, 0, qr.status, qr.created_at, 'Community Shopper', stores.name, 1, 0
+    FROM guest_quality_reviews qr JOIN stores ON stores.id=qr.store_id
+    WHERE qr.product_id=? ${storeFilter} AND qr.status='visible'
+  `;
+  const [reviews, stats] = await Promise.all([
+    all(`SELECT * FROM (${combined}) ORDER BY review_date DESC, created_at DESC LIMIT 100`, [...params,...params]),
+    get(`SELECT COUNT(*) AS all_time_count, ROUND(AVG(rating),1) AS all_time_rating,
+      COUNT(CASE WHEN review_date>=date('now','-30 days') THEN 1 END) AS recent_count,
+      ROUND(AVG(CASE WHEN review_date>=date('now','-30 days') THEN rating END),1) AS recent_rating FROM (${combined})`, [...params,...params])
+  ]);
+  return { ...stats, reviews: reviews.map(row=>formatQualityReview(row,currentUserId)), disclaimer: "Quality comments are community observations and may vary by purchase." };
 }
+
+function guestReviewHash(kind, value) {
+  return crypto.createHmac("sha256",SESSION_SECRET).update(kind+":"+value).digest("hex");
+}
+function guestReviewIdentity(request) {
+  const browser = typeof request.body.browser_id === "string" ? request.body.browser_id : "";
+  if (!/^[a-zA-Z0-9_-]{24,80}$/.test(browser)) return null;
+  return { browser: guestReviewHash("guest-review-browser",browser), sender: guestReviewHash("guest-review-ip",request.ip || request.socket?.remoteAddress || "unknown") };
+}
+app.post("/api/guest-quality-reviews", asyncRoute(async (request,response)=>{
+  const identity=guestReviewIdentity(request);
+  const productId=Number(request.body.product_id), storeId=Number(request.body.store_id), rating=Number(request.body.rating);
+  if(!identity || request.body.website || !Number.isSafeInteger(productId) || !Number.isSafeInteger(storeId) || !Number.isInteger(rating) || rating<1 || rating>5 || request.body.confirm_purchase!==true) return response.status(400).json({error:"Choose a store, rating and confirm your purchase."});
+  if(typeof request.body.comment==="string" && request.body.comment.length>400) return response.status(400).json({error:"Keep comments to 400 characters."});
+  const valid=await get(`SELECT p.id FROM products p JOIN price_reports pr ON pr.product_id=p.id JOIN stores s ON s.id=pr.store_id WHERE p.id=? AND p.status='active' AND s.id=? AND s.active=1 AND pr.status='approved' LIMIT 1`,[productId,storeId]);
+  if(!valid) return response.status(404).json({error:"This product and store combination is unavailable."});
+  const now=new Date().toISOString(), day=new Date(Date.now()-86400000).toISOString(), week=new Date(Date.now()-7*86400000).toISOString();
+  const tags=[...new Set((Array.isArray(request.body.tags)?request.body.tags:[]).map(t=>cleanText(t,40).toLowerCase()).filter(t=>QUALITY_TAGS.has(t)))].slice(0,8);
+  const token=crypto.randomBytes(32).toString("hex");
+  const result=await run(`INSERT INTO guest_quality_reviews (product_id,store_id,rating,tags_json,comment,review_date,browser_hash,sender_hash,removal_hash,created_at,updated_at)
+    SELECT ?,?,?,?,?,?,?,?,?,?,?
+    WHERE (SELECT COUNT(*) FROM guest_quality_reviews WHERE browser_hash=? AND created_at>=?)<5
+      AND (SELECT COUNT(*) FROM guest_quality_reviews WHERE sender_hash=? AND created_at>=?)<15
+      AND (SELECT COUNT(*) FROM guest_quality_reviews WHERE created_at>=?)<300
+      AND NOT EXISTS(SELECT 1 FROM guest_quality_reviews WHERE product_id=? AND store_id=? AND browser_hash=? AND created_at>=?)`,
+    [productId,storeId,rating,JSON.stringify(tags),cleanText(request.body.comment,400),dateInputValue(now),identity.browser,identity.sender,guestReviewHash("guest-review-remove",token),now,now,identity.browser,day,identity.sender,day,day,productId,storeId,identity.browser,week]);
+  if(!result.changes) return response.status(429).json({error:"Review limit reached. You can rate the same product at a store once every seven days."});
+  response.setHeader("Cache-Control","no-store");
+  response.status(201).json({message:"Thank you. Your anonymous review is pending moderation.",id:-result.lastID,removal_token:token});
+}));
+app.post("/api/guest-quality-reviews/:id/remove", asyncRoute(async(request,response)=>{
+  const id=-Number(request.params.id), token=request.body.removal_token;
+  if(!Number.isSafeInteger(id)||id<1||typeof token!=="string"||! /^[a-f0-9]{64}$/.test(token)) return response.status(404).json({error:"Review or removal key not found."});
+  const result=await run("UPDATE guest_quality_reviews SET status='removed',updated_at=? WHERE id=? AND removal_hash=? AND status!='removed'",[new Date().toISOString(),id,guestReviewHash("guest-review-remove",token)]);
+  if(!result.changes) return response.status(404).json({error:"Review or removal key not found."});
+  response.json({message:"Review removed."});
+}));
+app.post("/api/guest-quality-reviews/:id/report", asyncRoute(async(request,response)=>{
+  const identity=guestReviewIdentity(request),id=Number(request.params.id),reason=cleanText(request.body.reason,40).toLowerCase();
+  if(!identity||!Number.isSafeInteger(id)||!id||!QUALITY_REPORT_REASONS.includes(reason)) return response.status(400).json({error:"Choose a valid report reason."});
+  const review=id<0?await get("SELECT id FROM guest_quality_reviews WHERE id=? AND status='visible'",[-id]):await get("SELECT id FROM quality_reviews WHERE id=? AND status='visible'",[id]);
+  if(!review) return response.status(404).json({error:"Review not found."});
+  const now=new Date().toISOString(),since=new Date(Date.now()-86400000).toISOString();
+  const result=await run(`INSERT OR IGNORE INTO guest_quality_reports(review_id,browser_hash,sender_hash,reason,created_at) SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM guest_quality_reports WHERE sender_hash=? AND created_at>=?)<20 AND (SELECT COUNT(*) FROM guest_quality_reports WHERE created_at>=?)<500`,[id,identity.browser,identity.sender,reason,now,identity.sender,since,since]);
+  if(!result.changes) return response.status(429).json({error:"This report was already sent or the report limit was reached."});
+  response.status(201).json({message:"Review reported for moderation."});
+}));
+app.get("/api/admin/guest-quality-reviews",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const pending=await all(`SELECT -q.id AS id,q.rating,q.tags_json,q.comment,q.review_date,q.status,p.display_name,s.name AS store_name
+    FROM guest_quality_reviews q JOIN products p ON p.id=q.product_id JOIN stores s ON s.id=q.store_id
+    WHERE q.status='pending' ORDER BY q.created_at LIMIT 100`);
+  const reports=await all(`SELECT r.review_id,COUNT(*) AS report_count,GROUP_CONCAT(DISTINCT r.reason) AS reasons,
+    CASE WHEN r.review_id<0 THEN g.comment ELSE q.comment END AS comment,
+    CASE WHEN r.review_id<0 THEN g.rating ELSE q.rating END AS rating,
+    p.display_name,s.name AS store_name FROM guest_quality_reports r
+    LEFT JOIN guest_quality_reviews g ON r.review_id=-g.id LEFT JOIN quality_reviews q ON r.review_id=q.id
+    JOIN products p ON p.id=COALESCE(g.product_id,q.product_id) JOIN stores s ON s.id=COALESCE(g.store_id,q.store_id)
+    WHERE r.status='open' AND COALESCE(g.status,q.status)='visible' GROUP BY r.review_id ORDER BY MIN(r.created_at) LIMIT 100`);
+  response.setHeader("Cache-Control","no-store");response.json({pending,reports});
+}));
+app.post("/api/admin/guest-quality-reviews/:id/moderate",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const id=Number(request.params.id),status=String(request.body.status||""),reason=cleanText(request.body.reason,300),now=new Date().toISOString();
+  if(!Number.isSafeInteger(id)||!id||!["visible","hidden","removed"].includes(status)) return response.status(400).json({error:"Invalid moderation decision."});
+  const table=id<0?"guest_quality_reviews":"quality_reviews";
+  const result=await run(`UPDATE ${table} SET status=?,moderation_note=?,moderated_by=?,moderated_at=?,updated_at=? WHERE id=? AND status!='removed'`,[status,reason,request.adminUser.id,now,now,Math.abs(id)]);
+  if(!result.changes) return response.status(404).json({error:"Review no longer available."});
+  await run("UPDATE guest_quality_reports SET status='resolved' WHERE review_id=?",[id]);
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"QUALITY_REVIEW_"+status.toUpperCase(),affectedType:id<0?"guest_quality_review":"quality_review",affectedId:Math.abs(id),metadata:{reason}});
+  response.json({message:status==="visible"?"Review approved.":"Review "+status+"."});
+}));
 
 app.get("/api/products/:id/quality", asyncRoute(async (request, response) => {
   const productId = Number.parseInt(request.params.id, 10);
@@ -18953,6 +19022,7 @@ app.post("/api/admin/products/:id/merge", requireAdminAccess, requireLoggedInAdm
     await run("UPDATE product_url_imports SET approved_product_id = ? WHERE approved_product_id = ?", [targetId, sourceId]);
     await run("UPDATE cart_items SET product_id = ? WHERE product_id = ?", [targetId, sourceId]);
     await run("UPDATE quality_reviews SET product_id = ? WHERE product_id = ?", [targetId, sourceId]);
+    await run("UPDATE guest_quality_reviews SET product_id = ? WHERE product_id = ?", [targetId, sourceId]);
     await run("UPDATE product_normalization_rules SET product_id = ?, updated_at = ? WHERE product_id = ?", [targetId, now, sourceId]);
     await run("UPDATE search_aliases SET product_id = ?, updated_at = ? WHERE product_id = ?", [targetId, now, sourceId]);
     await run("UPDATE product_barcodes SET product_id = ?, updated_at = ? WHERE product_id = ?", [targetId, now, sourceId]);
