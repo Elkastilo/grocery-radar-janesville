@@ -9449,7 +9449,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   {
     const [productRows, reportRows] = await Promise.all([
       all(`SELECT products.id, products.display_name, products.category, products.preferred_brand AS brand, products.default_size_text AS size_text, products.product_attributes_json FROM products WHERE ${productFilters.join(" AND ")}`, productParams),
-      all(`SELECT pr.id, pr.product_id, pr.item_name, pr.category, pr.price, pr.unit, pr.comparison_price, pr.comparison_unit, pr.unit_price, pr.price_basis, pr.sale_price, pr.estimated_item_price, pr.approximate_item_weight, pr.multibuy_quantity, pr.status, pr.dispute_count, pr.proof_type, pr.price_type, pr.valid_from_date, pr.valid_through_date, pr.source_date, pr.source_checked_at, pr.submitted_at, products.display_name, COALESCE(NULLIF(products.preferred_brand,''),pr.brand) AS brand, COALESCE(NULLIF(pr.size_text,''),products.default_size_text) AS size_text, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
+      all(`SELECT pr.id, pr.product_id, pr.item_name, pr.category, pr.price, pr.unit, pr.comparison_price, pr.comparison_unit, pr.unit_price, pr.price_basis, pr.sale_price, pr.estimated_item_price, pr.approximate_item_weight, pr.multibuy_quantity, pr.status, pr.dispute_count, pr.proof_type, pr.price_type, pr.valid_from_date, pr.valid_through_date, pr.source_date, pr.source_checked_at, pr.submitted_at, products.display_name, COALESCE(NULLIF(products.preferred_brand,''),pr.brand) AS brand, pr.size_text AS report_size_text, COALESCE(NULLIF(pr.size_text,''),products.default_size_text) AS size_text, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
     ]);
     const collect = (rows,isReport=false) => rows.filter(row => {
       const facets = publicCatalogFacets(row, row.display_name || row.item_name);
@@ -9466,7 +9466,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
       if(isReport){
         if(freshnessWanted&&freshnessForPrice(row)!==freshnessWanted)return false;
         if(targetUnit){
-          const comparable=comparableWeightPrice(row,targetUnit);
+          const comparable=comparableWeightPrice({...row,size_text:row.report_size_text},targetUnit);
           if(comparable===null||(maxUnitPrice!==null&&comparable>maxUnitPrice))return false;
         }
       }
@@ -9476,7 +9476,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
     let matchingReports = collect(reportRows,true);
     if(targetUnit&&sort==="cheapest_unit_price"){
       const matching=new Set(matchingReports);
-      matchingReports=reportRows.filter(row=>matching.has(row.id)).sort((a,b)=>comparableWeightPrice(a,targetUnit)-comparableWeightPrice(b,targetUnit)||b.id-a.id).slice(0,100).map(row=>row.id);
+      matchingReports=reportRows.filter(row=>matching.has(row.id)).sort((a,b)=>comparableWeightPrice({...a,size_text:a.report_size_text},targetUnit)-comparableWeightPrice({...b,size_text:b.report_size_text},targetUnit)||b.id-a.id).slice(0,100).map(row=>row.id);
     }
     if (facetKeys.some(key => wanted[key]) || brandWanted || sizeWanted || claimWanted || verifiedWanted || allergenWanted || priceOnly) {
       productFilters.push("products.id IN (SELECT value FROM json_each(?))");
