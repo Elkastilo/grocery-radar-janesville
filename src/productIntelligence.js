@@ -42,7 +42,7 @@ function productIntelligence(row={},facets=null) {
   const brand=clean(row.preferred_brand||row.brand,120);
   return {name,department:row.category||row.catalog_category||"",category:facets?.type||"",product_type:facets?.cut||"",animal:facets?.animal||"",brand,size,barcode,variant:clean(row.variant,120),storage,claims,
     classification_status:facets?.type?(Number(metadata.import_classification?.version)>=3?"staff_reviewed":"suggested"):"needs_review",
-    evidence:valid?{source_url:verified.source_url,verified_at:verified.verified_at,ingredients:clean(verified.ingredients,2000),contains:(verified.contains||[]).filter(v=>ALLERGENS.includes(v)),may_contain:(verified.may_contain||[]).filter(v=>ALLERGENS.includes(v)),allergen_status:"label_observations_only"}:null};
+    evidence:valid?{source_url:verified.source_url,verified_at:verified.verified_at,ingredients:clean(verified.ingredients,2000),contains:(Array.isArray(verified.contains)?verified.contains:[]).filter(v=>ALLERGENS.includes(v)),may_contain:(Array.isArray(verified.may_contain)?verified.may_contain:[]).filter(v=>ALLERGENS.includes(v)),allergen_status:"label_observations_only"}:null};
 }
 function canonicalUnitPrice(price,unit,target) {
   const value=Number(price);
@@ -52,6 +52,19 @@ function canonicalUnitPrice(price,unit,target) {
   if(source===desired)return value;
   if(grams[source]&&grams[desired])return value*grams[desired]/grams[source];
   return null;
+}
+function comparableWeightPrice(row,target) {
+  if(!["oz","lb"].includes(target))return null;
+  const direct=canonicalUnitPrice(row.comparison_price??row.unit_price,row.comparison_unit||row.unit,target);
+  if(direct!==null)return direct;
+  // Derive only from a stated fixed-weight package. Never convert fluid ounces,
+  // variable weights, unclear multipacks, coupon or multibuy amounts.
+  if(!["each","package"].includes(normalized(row.unit))||!["each","package",""].includes(normalized(row.price_basis))||
+    (row.price_type&&row.price_type!=="regular")||row.sale_price||row.estimated_item_price||row.approximate_item_weight||row.multibuy_quantity)return null;
+  const match=normalized(row.size_text).match(/^(\d+(?:\.\d+)?)\s*(oz|lb|g|kg)(?:\s+(?:box|bag|can|jar|package|container|bottle))?$/);
+  const price=Number(row.price),weight=Number(match?.[1]);
+  if(!match||!Number.isFinite(price)||price<=0||!Number.isFinite(weight)||weight<=0)return null;
+  return canonicalUnitPrice(price/weight,match[2],target);
 }
 function applyCategoryAlias(facets,department,aliases) {
   if(!facets?.type)return facets;
@@ -68,4 +81,4 @@ function applyCategoryAlias(facets,department,aliases) {
   }
   return null;
 }
-module.exports={CLAIMS,ALLERGENS,titleClaims,verifyAttributePayload,productIntelligence,canonicalUnitPrice,applyCategoryAlias,evidenceUrl};
+module.exports={CLAIMS,ALLERGENS,titleClaims,verifyAttributePayload,productIntelligence,canonicalUnitPrice,comparableWeightPrice,applyCategoryAlias,evidenceUrl};
