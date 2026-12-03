@@ -1,7 +1,7 @@
 "use strict";
 
 const { classifyMeat } = require("./meatClassification");
-const { frozenDessertType } = require("./groceryCategory");
+const { frozenDessertType, snackProductIdentity } = require("./groceryCategory");
 
 function facetLabel(value) {
   if (typeof value !== "string") return "";
@@ -133,6 +133,8 @@ function normalized(value) {
 }
 function classifyDepartmentProduct(fields, department) {
   if (department === "meat") return classifyMeat(fields.name);
+  const identity=snackProductIdentity(fields);
+  if(identity?.department===department) return identity.facets;
   if (department === "frozen") { const dessert=frozenDessertType(fields); if(dessert) return {animal:"",type:"Ice Cream & Desserts",cut:dessert}; }
   const key = department === "health / personal care" ? "personal care" : department;
   const candidates = rules[key] || [];
