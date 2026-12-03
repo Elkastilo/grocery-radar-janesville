@@ -30,8 +30,8 @@ jobs:
           npm run test:price-accuracy-audit
       - name: Build shopping interface
         run: npm run build:all
-      - name: Run full isolated regression suite
-        run: npm test
+      - name: Run every isolated regression suite and report all failures
+        run: node scripts/run-all-regressions.js
   price-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 25
