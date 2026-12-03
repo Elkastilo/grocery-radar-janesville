@@ -128,6 +128,12 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  for(const [name,department,product_type,expected] of taxonomyCases)assert.equal(catalogClassification({name,department,product_type},"aldi").catalog_category,expected);
  const conflict=catalogClassification({name:"Park Street Deli Vanilla Protein Pudding Cup",product_type:"candy",department:"Snacks"},"aldi");
  assert.equal(conflict.catalog_category,"dairy");assert.ok(conflict.classification_review_reason);
+ const soup=catalogClassification({name:"Chicken Noodle Soup",department:"Meat",product_type:"fresh chicken"},"aldi");
+ assert.equal(soup.catalog_category,"pantry");assert.equal(soup.catalog_facets.type,"Soups & Broths");assert.ok(soup.classification_review_reason);
+ const juice=catalogClassification({name:"Orange Juice",department:"Produce"},"aldi");
+ assert.equal(juice.catalog_category,"drinks");assert.equal(juice.catalog_facets.type,"Juice");
+ const chips=catalogClassification({name:"Nacho Cheese Tortilla Chips",department:"Dairy",product_type:"cheese"},"aldi");
+ assert.equal(chips.catalog_category,"snacks");assert.equal(chips.catalog_facets.type,"Chips");assert.ok(chips.classification_review_reason);
  const unknownClass=catalogClassification({name:"Unfamiliar Item Z",department:"Snacks"},"aldi");
  assert.ok(unknownClass.classification_review_reason);
  const frozenUrl="https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all";
