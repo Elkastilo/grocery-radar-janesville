@@ -565,6 +565,41 @@ async function initDb() {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )
   `);
+  // Guest reviews are intentionally separate from registered user accounts.
+  await run(`
+    CREATE TABLE IF NOT EXISTS guest_quality_reviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+      rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      comment TEXT NOT NULL DEFAULT '',
+      review_date TEXT NOT NULL,
+      browser_hash TEXT NOT NULL,
+      sender_hash TEXT NOT NULL,
+      removal_hash TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','visible','hidden','removed')),
+      moderation_note TEXT,
+      moderated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      moderated_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )
+  `);
+  await run("CREATE INDEX IF NOT EXISTS idx_guest_quality_product ON guest_quality_reviews(product_id, store_id, status, review_date)");
+  await run("CREATE INDEX IF NOT EXISTS idx_guest_quality_sender ON guest_quality_reviews(sender_hash, created_at)");
+  await run("CREATE INDEX IF NOT EXISTS idx_guest_quality_browser ON guest_quality_reviews(browser_hash, created_at)");
+  await run(`CREATE TABLE IF NOT EXISTS guest_quality_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id INTEGER NOT NULL,
+    browser_hash TEXT NOT NULL,
+    sender_hash TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL,
+    UNIQUE(review_id, browser_hash)
+  )`);
+  await run("CREATE INDEX IF NOT EXISTS idx_guest_quality_reports_sender ON guest_quality_reports(sender_hash,created_at)");
   await run("CREATE INDEX IF NOT EXISTS idx_quality_reviews_product_store_date ON quality_reviews(product_id, store_id, review_date DESC)");
   await run("CREATE INDEX IF NOT EXISTS idx_price_provenance_report ON price_provenance_events(price_report_id, created_at)");
 
