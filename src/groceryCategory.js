@@ -20,6 +20,45 @@ function frozenDessertType(fields={}) {
   return "";
 }
 
+// Recognize complete prepared-product phrases before ingredient keywords.
+// A matching name is evidence of product identity, not proof of storage or label claims.
+function finishedProductClassification(fields={}) {
+  const norm=value=>String(value||"").normalize("NFKC").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
+  const name=norm(fields.name||fields.display_name);
+  const context=norm([fields.department,fields.category,fields.subcategory,fields.product_type,fields.collection_context,fields.default_storage_condition].filter(Boolean).join(" "));
+  if (/\b(?:recipe|batter mix|seasoning|flavou?red|dip mix|sauce mix|corn dog mix|onion ring mix|ice cream mix|ice cream maker|ice cream scoop)\b/.test(name)) return null;
+  const frozenContext=/\b(?:frozen|ice cream|frozen foods|frozen appetizers|frozen snacks|freezer)\b/.test(context)||/\bfrozen\b/.test(name);
+  const refrigerated=/\b(?:refrigerated|chilled|fresh deli|ready to eat|hot prepared)\b/.test(context+" "+name);
+  const result=(type,cut,reason)=>({department:"frozen",facets:{animal:"",type,cut},reason});
+  const dessert=frozenDessertType(fields);
+  if(dessert&&!refrigerated)return result("Ice Cream & Desserts",dessert,"Frozen dessert identity");
+  if(refrigerated&&!frozenContext)return null;
+  const appetizers=[
+    ["Corn Dogs",/\bcorn\s*dogs?\b/],
+    ["Onion Rings",/\bonion rings?\b/],
+    ["Mozzarella Sticks",/\bmozzarella (?:cheese )?sticks?\b/],
+    ["Broccoli Bites",/\bbroccoli(?: and cheese| & cheese| cheese)? bites?\b/],
+    ["Sweet Potato Bites",/\bsweet potato bites?\b/],
+    ["Jalapeno Poppers",/\bjalape[nñ]o poppers?\b/],
+    ["Egg Rolls",/\begg rolls?\b/],
+    ["Spring Rolls",/\bspring rolls?\b/],
+    ["Potstickers",/\bpot\s*stickers?\b/],
+    ["Pizza Rolls",/\bpizza rolls?\b/]
+  ];
+  // Fresh string cheese is not a frozen appetizer. Breaded imagery alone is
+  // not evidence: require frozen/collection context or the explicit cheese-stick phrase.
+  for(const [cut,pattern] of appetizers)if(pattern.test(name)){
+    if(cut==="Mozzarella Sticks" && !frozenContext && !/\b(?:breaded|battered|appetitos|mozzarella cheese sticks)\b/.test(name))continue;
+    if(/\b(?:string cheese|cheese snack sticks|onion ring (?:chips|snacks)|onion rings? flavored)\b/.test(name))continue;
+    if(["Egg Rolls","Spring Rolls","Potstickers","Pizza Rolls"].includes(cut)&&!frozenContext&&!/\b(?:frozen|appetizer)\b/.test(name))continue;
+    return result("Appetizers & Snacks",cut,"Finished appetizer identity: "+cut);
+  }
+  const mexican=[["Taquitos",/\btaquitos?\b/],["Burritos",/\bburritos?\b/],["Enchiladas",/\benchiladas?\b/],["Quesadillas",/\bquesadillas?\b/],["Chimichangas",/\bchimichangas?\b/]];
+  for(const [cut,pattern] of mexican)if(pattern.test(name)&&(frozenContext||cut==="Taquitos"))return result("Burritos & Mexican Foods",cut,"Finished Mexican food identity: "+cut);
+  if(frozenContext&&/\beggplant (?:cutlets?|fries)\b/.test(name))return result("Appetizers & Snacks","Eggplant Fries & Cutlets","Finished eggplant appetizer identity");
+  return null;
+}
+
 function inferGroceryCategory(value) {
   const name = String(value || "").normalize("NFKC").toLowerCase().replace(/[’']/g, "").replace(/[-–—]/g, " ");
   // Recognize the sold product rather than an ingredient or flavor.
@@ -28,7 +67,8 @@ function inferGroceryCategory(value) {
   if (/\b(?:toilet paper|paper towels?|trash bags?|garbage bags?|laundry detergent|dish soap|dishwasher tablets?|fabric softener|cleaning wipes|bleach|disinfectant|all purpose cleaner|aluminum foil|plastic wrap)\b/.test(name)) return "household";
   if (/\b(?:shampoo|conditioner|toothpaste|toothbrush(?:es)?|deodorant|body wash|hand soap|mouthwash|razors?|sunscreen|vitamins?|tampons?|facial tissues)\b/.test(name)) return "health / personal care";
   if (/\b(?:frozen|ice cream|ice pops?|popsicles?|sherbet|gelato)\b/.test(name)) return "frozen";
-  if (/\bcorn\s*dogs?\b/.test(name) && !/\b(?:mix|batter|seasoning|flavou?red|ready to eat)\b/.test(name)) return "frozen";
+  const finished=finishedProductClassification({name});
+  if(finished)return finished.department;
   if (/\b(?:ready to eat|rotisserie chicken|guacamole|hummus|prepared salad|deli salad|sushi|meal kit)\b/.test(name)) return "prepared food";
   // A snack product is not a pantry staple just because its ingredients include rice.
   if (/\b(?:rice cakes?|rice snacks?|rice crisps?|rice crackers?|cheese puffs?|cheese curls?|chocolate candies|peanut butter cups?|chocolate covered pretzels?|gummy candy)\b/.test(name)) return "snacks";
@@ -50,4 +90,4 @@ function inferIntakeCategory(name) {
   return "other";
 }
 
-module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType };
+module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, finishedProductClassification };
