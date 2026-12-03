@@ -20227,30 +20227,37 @@ function applyCatalogRules(fields,rules) {
 // Read-only audit: use the latest approved import's collection evidence, not a
 // guessed product name, and never override manager-reviewed classifications.
 app.get("/api/admin/catalog-intelligence/frozen-audit",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
-  const rows=await all("SELECT p.id,p.display_name,p.category,p.default_size_text,p.preferred_brand,p.default_storage_condition,p.product_attributes_json,i.fetched_url FROM products p JOIN product_url_imports i ON i.id=(SELECT MAX(j.id) FROM product_url_imports j WHERE j.approved_product_id=p.id AND j.approval_status='approved') WHERE p.status='active' ORDER BY p.display_name,p.id");
-  const suggestions=[];
+  const rows=await all("SELECT p.id,p.display_name,p.category,p.default_size_text,p.preferred_brand,p.default_storage_condition,p.product_attributes_json,i.fetched_url FROM products p LEFT JOIN product_url_imports i ON i.id=(SELECT MAX(j.id) FROM product_url_imports j WHERE j.approved_product_id=p.id AND j.approval_status='approved') WHERE p.status='active' ORDER BY p.display_name,p.id");
+  const suggestions=[],unresolved=[];
+  const rules=await catalogClassificationRules();
   for(const row of rows){
-    let source;try{source=new URL(row.fetched_url);}catch{continue;}
-    if(source.protocol!=="https:"||!["aldi.us","www.aldi.us"].includes(source.hostname))continue;
-    const frozen=isAldiFrozenCollection(row.fetched_url);
-    const snacks=/^\/store\/aldi\/collections\/rc-(?:all-snacks-candy|snacks-candy(?:-all)?|more-snacks(?:-[a-z0-9]+)*)(?:-\d+)?\/?$/.test(source.pathname);
-    if(!frozen&&!snacks)continue;
     const saved=parseMetadataJson(row.product_attributes_json).import_classification;
-    if(Number(saved?.version)>=3)continue;
     const previous=publicCatalogFacets(row,row.display_name)||{};
-    const storage=productIntelligence(row,previous)?.storage;
+    if(Number(saved?.version)>=3&&saved?.department===row.category&&previous.type)continue;
+    let source;try{source=new URL(row.fetched_url);}catch{}
+    const aldi=source?.protocol==="https:"&&["aldi.us","www.aldi.us"].includes(source.hostname);
+    const frozen=aldi&&isAldiFrozenCollection(row.fetched_url);
+    const snacks=aldi&&/^\/store\/aldi\/collections\/rc-(?:all-snacks-candy|snacks-candy(?:-all)?|more-snacks(?:-[a-z0-9]+)*)(?:-\d+)?\/?$/.test(source.pathname);
     const identity=snacks?snackProductIdentity({name:row.display_name}):null;
-    if(!frozen&&!identity)continue;
-    const department=frozen?"frozen":identity.department;
-    if(department==="frozen"&&((storage?.source==="staff_verified_label"&&storage.value!=="Frozen")||/\b(?:refrigerated|shelf.stable|ambient|fresh|keep dry)\b/i.test(row.default_storage_condition||"")))continue;
-    if(department!=="frozen"&&(storage?.source==="staff_verified_label"&&storage.value==="Frozen"||/\bfrozen\b/i.test(row.default_storage_condition||"")))continue;
-    const inferred=frozen?suggestCatalogFacets({name:row.display_name},department):identity.facets;
-    const next=applyCategoryAlias(inferred,department,categoryAliases)||inferred;
-    if(!next?.type||(row.category===department&&previous.type===next.type&&(previous.cut||"")===(next.cut||"")))continue;
-    suggestions.push({id:row.id,name:row.display_name,brand:row.preferred_brand,size:row.default_size_text,from_department:row.category,from_type:previous.type||"",from_cut:previous.cut||"",department,type:next.type,cut:next.cut||"",source_url:row.fetched_url});
+    const department=frozen?"frozen":identity?.department||row.category;
+    const storage=productIntelligence(row,previous)?.storage;
+    const storageConflict=department==="frozen"&&((storage?.source==="staff_verified_label"&&storage.value!=="Frozen")||/\b(?:refrigerated|shelf.stable|ambient|fresh|keep dry)\b/i.test(row.default_storage_condition||""))||department!=="frozen"&&(storage?.source==="staff_verified_label"&&storage.value==="Frozen"||/\bfrozen\b/i.test(row.default_storage_condition||""));
+    const inferred=identity&&!frozen?identity.facets:suggestCatalogFacets({name:row.display_name},department);
+    const classified=applyCatalogRules({name:row.display_name,catalog_category:department,catalog_facets:inferred},rules);
+    const next=classified.catalog_facets;
+    if(storageConflict||!next?.type||department==="other"){
+      unresolved.push({id:row.id,name:row.display_name,department:row.category,reason:storageConflict?"Storage evidence conflicts":"Unrecognized product type"});
+      continue;
+    }
+    // Only change departments on supported collection/identity evidence.
+    // Else propose filling missing facets within the existing department,
+    // rather than relabeling a product based on an ingredient word.
+    if(!frozen&&!identity&&previous.type)continue;
+    if(row.category===department&&previous.type===next.type&&(previous.cut||"")===(next.cut||""))continue;
+    suggestions.push({id:row.id,name:row.display_name,brand:row.preferred_brand,size:row.default_size_text,from_department:row.category,from_type:previous.type||"",from_cut:previous.cut||"",department,type:next.type,cut:next.cut||"",animal:next.animal||"",source_url:source?.protocol==="https:"?source.href:""});
   }
   response.setHeader("Cache-Control","no-store");
-  response.json({total:suggestions.length,suggestions:suggestions.slice(0,100),note:"Latest approved ALDI frozen or snack collection; recognized product identities only. Manager-reviewed classifications and conflicting storage evidence are excluded. Review each product before applying changes."});
+  response.json({total:suggestions.length,suggestions:suggestions.slice(0,100),unresolved_total:unresolved.length,unresolved:unresolved.slice(0,100),note:"All active products scanned. Cross-department moves require supported ALDI collection or product identity evidence. Missing product types can be suggested within existing departments. Conflicts and unknowns remain for review."});
 }));
 app.post("/api/admin/catalog-intelligence/classification-preview",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
   const department=cleanText(request.body.department,40),items=request.body.items;
