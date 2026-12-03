@@ -9,6 +9,7 @@ const bcrypt = require("bcrypt");
 const session = require("express-session");
 const multer = require("multer");
 const { cleanCatalogFacets, suggestCatalogFacets } = require("./src/catalogFacets");
+const { catalogAudit } = require("./src/catalogAudit");
 const { CLAIMS, ALLERGENS, productIntelligence, verifyAttributePayload, comparableWeightPrice, applyCategoryAlias } = require("./src/productIntelligence");
 let categoryAliases = [];
 const { classifyMeat } = require("./src/meatClassification");
@@ -19978,6 +19979,11 @@ async function sinceLastDashboardVisit(userId) {
   await run("INSERT INTO admin_dashboard_visits (admin_user_id, last_seen_at, previous_seen_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(admin_user_id) DO UPDATE SET previous_seen_at = admin_dashboard_visits.last_seen_at, last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at", [userId, now, since, now]);
   return { since, ...Object.fromEntries(Object.entries(counts || {}).map(([key, value]) => [key, Number(value || 0)])) };
 }
+
+app.get("/api/admin/operations/catalog-audit", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), asyncRoute(async (request,response)=>{
+  response.setHeader("Cache-Control","no-store");
+  response.json(await catalogAudit({get,all,eligibleSql:publicPriceEligibilitySql,identitySql:productOfferIdentitySql,today:localDateFor()}));
+}));
 
 app.get("/api/admin/operations/command-center", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), asyncRoute(async (request, response) => {
   const [attention, coverage, since, searchDemand] = await Promise.all([attentionCenterSummary(), catalogCoverageSummary(), sinceLastDashboardVisit(request.adminUser.id), all("SELECT normalized_query, display_query, total_searches, zero_result_searches, weak_result_searches, last_result_count, last_searched_at FROM search_demand ORDER BY zero_result_searches DESC, total_searches DESC, last_searched_at DESC LIMIT 50")]);
