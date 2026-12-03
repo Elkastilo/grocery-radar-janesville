@@ -791,6 +791,8 @@ function SearchScreen({
   setActiveCategory,
   catalogFilters,
   setCatalogFilters,
+  shopperFilters,
+  setShopperFilters,
   priceMode,
   setPriceMode,
   activeStoreId,
@@ -912,6 +914,11 @@ function SearchScreen({
         <label className="filter-select-label">Price<select value={priceMode} onChange={(event) => setPriceMode(event.target.value)} className="filter-select"><option value="">Any price</option><option value="under10">Under $10</option></select></label>
         <label className="filter-select-label">Sort<select value={sortMode} onChange={(event) => setSortMode(event.target.value)} className="filter-select"><option value="cheapest_unit_price">Lowest price</option><option value="newest_report">Recently verified</option><option value="highest_confidence">Most trusted</option></select></label>
       </div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+        {[['brand','Brand','brands'],['size','Package size','sizes'],['claim','Product label claim','claims']].map(([key,label,list]) => <label key={key} className="filter-select-label">{label}<select className="filter-select" value={shopperFilters[key]} onChange={event=>setShopperFilters(old=>({...old,[key]:event.target.value}))}><option value="">Any</option>{[...new Set([...(searchData.catalog_filter_options?.[list]||[]),shopperFilters[key]].filter(Boolean))].map(value=><option key={value}>{value}</option>)}</select></label>)}
+      </div>
+      <p className="mt-2 text-xs text-slate-600">Label claims are based on product names, not independently verified dietary or allergen information. Always check the package.</p>
+      <button type="button" className="mt-2 text-sm font-bold text-emerald-800 underline" onClick={()=>{setShopperFilters({brand:'',size:'',claim:''});setCatalogFilters({animal:'',type:'',cut:''});setActiveStoreId('');setPriceMode('')}}>Clear filters</button>
       </div>
       </section>
 
@@ -2527,9 +2534,11 @@ function App() {
   const [activeFilter, setActiveFilter] = useState('cheapest')
   const [activeCategory, setCategoryState] = useState('')
   const [catalogFilters, setCatalogFilters] = useState({ animal: '', type: '', cut: '' })
+  const [shopperFilters, setShopperFilters] = useState({ brand: '', size: '', claim: '' })
   const setActiveCategory = useCallback((category) => {
     setCategoryState(category)
     setCatalogFilters({ animal: '', type: '', cut: '' })
+    setShopperFilters({ brand: '', size: '', claim: '' })
   }, [])
   const [priceMode, setPriceMode] = useState('')
   const [activeStoreId, setActiveStoreId] = useState('')
@@ -2720,15 +2729,16 @@ function App() {
       if (activeCategory) params.set('category', activeCategory)
       if (activeCategory) Object.entries(catalogFilters).forEach(([key, value]) => { if (value) params.set('catalog_' + key, value) })
       if (activeStoreId) params.set('store', activeStoreId)
+      Object.entries(shopperFilters).forEach(([key,value])=>{if(value)params.set(key,value)})
       params.set('sort', activeFilter === 'verified' ? 'highest_confidence' : activeFilter === 'deals' ? 'newest_report' : sortMode)
       const data = await getJson(`/api/search?${params.toString()}`)
       if (requestId !== searchRequestId.current) return
-      setSearchData({ products: data.products || [], reports: data.reports || [], catalog_facets: data.catalog_facets || [] })
+      setSearchData({ products: data.products || [], reports: data.reports || [], catalog_facets: data.catalog_facets || [], catalog_filter_options: data.catalog_filter_options || {} })
       setSearchState({ loading: false, error: '' })
     } catch (error) {
       if (requestId === searchRequestId.current) setSearchState({ loading: false, error: error.message })
     }
-  }, [activeCategory, activeFilter, activeStoreId, debouncedSearchTerm, sortMode, catalogFilters])
+  }, [activeCategory, activeFilter, activeStoreId, debouncedSearchTerm, sortMode, catalogFilters, shopperFilters])
 
   const loadProductDetail = useCallback(async () => {
     if (!selectedProductId) return
@@ -3076,6 +3086,8 @@ function App() {
             setActiveCategory={setActiveCategory}
             catalogFilters={catalogFilters}
             setCatalogFilters={setCatalogFilters}
+            shopperFilters={shopperFilters}
+            setShopperFilters={setShopperFilters}
             priceMode={priceMode}
             setPriceMode={setPriceMode}
             activeStoreId={activeStoreId}
