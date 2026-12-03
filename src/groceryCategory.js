@@ -39,6 +39,14 @@ function snackProductIdentity(fields={}) {
   const name=String(fields.name||"").normalize("NFKC").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
   if (!name || /\b(?:flavou?red|flavou?ring|seasoning|baking mix|cake mix|syrup|extract|ice cream|frozen)\b/.test(name)) return null;
   const result=(department,type,cut="")=>({department,facets:{animal:"",type,cut}});
+  // Exact product-family evidence: ALDI lists Sophiepops & Gumdrops Blind Box
+  // as peelable gummy cubes (retailer product 91036212), not a toy.
+  // Do not classify an arbitrary "blind box" as candy.
+  if(/\bsophiepops\s*(?:&|and)\s*gumdrops\b/.test(name)&&/\b(?:blind box|peelable gummy|peelable gummies|gummy cubes)\b/.test(name)) return result("snacks","Candy & Chocolate","Gummies");
+  // ALDI Park Street Deli protein pudding (89549398 / 89549202) is a
+  // refrigerated dessert. Ordinary shelf-stable pudding cups stay separate.
+  if(/\bpark street deli\b/.test(name)&&/\bprotein pudding\b/.test(name)) return result("dairy","Refrigerated Desserts","Protein Pudding");
+
   if(/\b(?:spreadable cheese|cheese spread)\b/.test(name)) return result("dairy","Cheese","Spreadable Cheese");
   if(/\b(?:tzatziki|park street deli)\b/.test(name)&&/\b(?:dip|tzatziki)\b/.test(name)) return result("prepared food","Dips & Spreads",/\btzatziki\b/.test(name)?"Tzatziki":"Dip");
   if(/\b(?:m\s*&\s*m(?:s)?|reeses peanut butter (?:cups?|trees?|eggs?|hearts?)|hersheys (?:milk chocolate )?kisses)\b/.test(name)&&!/\b(?:cookies?|brownies?|cakes?|trail mix|snack mix|pretzels?|muffins?|cereal|yogurt)\b/.test(name)) return result("snacks","Candy & Chocolate","Chocolate");
