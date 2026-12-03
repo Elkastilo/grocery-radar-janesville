@@ -1,0 +1,32 @@
+name: Prepare security dependency upgrades
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  security-upgrades:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Resolve security patches without forced downgrades
+        run: |
+          npm install --package-lock-only --ignore-scripts multer@^2.5.0 nodemailer@^10.1.4 sharp@^0.35.5
+          npm audit fix --package-lock-only --ignore-scripts || true
+          npm --prefix client audit fix --package-lock-only --ignore-scripts || true
+      - name: Emit reviewable manifest and lockfile changes
+        run: |
+          node -e 'const fs=require("fs"),cp=require("child_process");for(const path of ["package.json","package-lock.json","client/package.json","client/package-lock.json"]){const before=JSON.parse(cp.execFileSync("git",["show","HEAD:"+path],{encoding:"utf8"})),after=JSON.parse(fs.readFileSync(path));if(path.endsWith("package-lock.json")){const changes={};for(const key of new Set([...Object.keys(before.packages),...Object.keys(after.packages)])){if(JSON.stringify(before.packages[key])!==JSON.stringify(after.packages[key]))changes[key]=after.packages[key]??null;}console.log("SECURITY_PATCH "+JSON.stringify({path,changes}));}else console.log("SECURITY_PATCH "+JSON.stringify({path,content:after}));}'
+      - name: Verify install and production build
+        run: |
+          npm ci
+          npm run build:all
+      - name: Recheck remaining production advisories
+        if: always()
+        run: |
+          npm audit --omit=dev || true
+          npm --prefix client audit || true
