@@ -55,12 +55,11 @@ const categories = [
 const homeDepartments = ['produce', 'meat', 'dairy', 'pantry', 'frozen', 'snacks', 'bakery', 'drinks', 'prepared food', 'household', 'personal care', 'baby', 'pet']
   .map((value) => categories.find((category) => category.value === value))
 const departmentArt = {
-  produce: { photo: true }, meat: { photo: true }, dairy: { photo: true },
-  pantry: { photo: true }, frozen: { photo: true },
-  snacks: { symbol: '🍪', tone: 'peach' }, bakery: { symbol: '🥐', tone: 'sand' },
-  drinks: { symbol: '🧃', tone: 'blue' }, 'prepared food': { symbol: '🥗', tone: 'mint' },
-  household: { symbol: '🧻', tone: 'blue' }, 'personal care': { symbol: '🧴', tone: 'lavender' },
-  baby: { symbol: '🍼', tone: 'sand' }, pet: { symbol: '🐾', tone: 'mint' }
+  produce: 'produce.webp', meat: 'meat.webp', dairy: 'dairy.webp',
+  pantry: 'pantry.webp', frozen: 'frozen.webp', snacks: 'snacks.webp',
+  bakery: 'bakery.webp', drinks: 'drinks.webp', 'prepared food': 'prepared-food.webp',
+  household: 'household.webp', 'personal care': 'personal-care.webp',
+  baby: 'baby.webp', pet: 'pet.webp'
 }
 const matchesBrowseDepartment = (actual, selected) => !selected || actual === selected ||
   (selected === 'pantry' && actual === 'snacks') ||
@@ -748,9 +747,7 @@ function HomeScreen(props) {
           <div className="winter-departments">
             {homeDepartments.map(({ value, label }) => (
               <button key={value} type="button" className="winter-department" onClick={() => browseDepartment(value)}>
-                {departmentArt[value]?.photo
-                  ? <img src={`/winter/${value}.webp`} alt="" width="264" height="145" loading="lazy" />
-                  : <div className={`winter-department-art tone-${departmentArt[value]?.tone || 'mint'}`} aria-hidden="true">{departmentArt[value]?.symbol}</div>}
+                <img src={`/winter/${departmentArt[value]}`} alt="" width="528" height="290" loading="lazy" decoding="async" />
                 <span>{label}</span>
               </button>
             ))}
