@@ -89,6 +89,8 @@ const {
 } = require("./src/storeProductLocations");
 const {
   priceValue: arenaPriceValue,
+  savingsOffer,
+  savingsDifference,
   isConditionalOffer,
   productComparison,
   storeLeaderboard,
@@ -9920,14 +9922,17 @@ async function arenaPriceDrops(options = {}) {
   const currentBest = new Map();
   for (const row of current) {
     if (options.mode === "unconditional" && row.is_conditional) continue;
+    if (!savingsOffer(row)) continue;
     const key = `${row.product_id}:${row.store_id}`;
-    if (!currentBest.has(key) || arenaPriceValue(row) < arenaPriceValue(currentBest.get(key))) currentBest.set(key, row);
+    const existing=currentBest.get(key);
+    if (!existing || (savingsOffer(existing).basis===savingsOffer(row).basis && savingsOffer(existing).size===savingsOffer(row).size && savingsOffer(row).price<savingsOffer(existing).price)) currentBest.set(key,row);
   }
   const historyWindowDays = Number((await arenaSettings()).history_window_days || 30);
   const historyRows = currentBest.size ? await all(`${reportSelectWithProduct()}
     WHERE products.status = 'active' AND stores.active = 1
       AND lower(trim(stores.city)) = 'janesville' AND lower(trim(stores.state)) IN ('wi','wisconsin')
-      AND pr.status IN ('approved','expired')
+      AND pr.status IN ('approved','expired') AND COALESCE(pr.dispute_count,0)=0
+      AND COALESCE(users.account_status,'active') NOT IN ('suspended','banned','deleted','deactivated')
       AND date(COALESCE(NULLIF(pr.source_date,''),NULLIF(pr.reviewed_at,''),pr.submitted_at)) >= date(?, '-' || ? || ' days')
       AND ((COALESCE(pr.proof_type,'') != 'store_page' AND NULLIF(pr.source_url,'') IS NULL) OR pr.location_verification_status IN ('verified_exact_store','verified_market'))
     ORDER BY datetime(COALESCE(NULLIF(pr.source_date,''),NULLIF(pr.reviewed_at,''),pr.submitted_at)) DESC`, [window.end_date, historyWindowDays]) : [];
@@ -9939,18 +9944,19 @@ async function arenaPriceDrops(options = {}) {
   }
   const drops = [];
   for (const row of currentBest.values()) {
-    const currentValue = arenaPriceValue(row);
-    const declaredPrevious = Number(row.regular_price);
-    if (Number.isFinite(declaredPrevious) && declaredPrevious > currentValue) {
-      drops.push({ type: "retailer_declared", label: "Retailer price drop", report: row, previous_price: declaredPrevious, current_price: currentValue, dollar_drop: Number((declaredPrevious - currentValue).toFixed(2)), percent_drop: Number(((declaredPrevious - currentValue) / declaredPrevious * 100).toFixed(1)), observed_at: row.observed_at });
+    const declared=savingsDifference(row);
+    if(declared){
+      drops.push({type:"retailer_declared",label:"Retailer price drop",report:row,...declared,observed_at:row.observed_at});
       continue;
     }
-    const previous = (historyByKey.get(`${row.product_id}:${row.store_id}`) || []).find((candidate) => candidate.id !== row.id
-      && String(candidate.source_date || candidate.reviewed_at || candidate.submitted_at) < String(row.observed_at)
-      && String(candidate.comparison_unit || candidate.unit || "").toLowerCase() === String(row.comparison_unit || row.unit || "").toLowerCase()
-      && (!["each","count","ct","pack"].includes(String(row.comparison_unit || row.unit || "").toLowerCase()) || String(candidate.size_text || "").toLowerCase() === String(row.size_text || "").toLowerCase()));
-    const previousValue = previous ? arenaPriceValue(previous) : null;
-    if (previousValue != null && previousValue > currentValue && String(row.observed_at).slice(0, 10) >= window.start_date) drops.push({ type: "observed", label: "Price dropped since last verified observation", report: row, previous_price: previousValue, current_price: currentValue, dollar_drop: Number((previousValue - currentValue).toFixed(2)), percent_drop: Number(((previousValue - currentValue) / previousValue * 100).toFixed(1)), observed_at: row.observed_at });
+    const currentOffer=savingsOffer(row);
+    const previous=(historyByKey.get(`${row.product_id}:${row.store_id}`)||[]).find(candidate=>{
+      const offer=savingsOffer(candidate);
+      return candidate.id!==row.id && String(candidate.source_date||candidate.reviewed_at||candidate.submitted_at)<String(row.observed_at)
+        && offer && offer.basis===currentOffer.basis && offer.size && offer.size===currentOffer.size && !isConditionalOffer(candidate);
+    });
+    const observed=previous?savingsDifference(row,previous):null;
+    if(observed && String(row.observed_at).slice(0,10)>=window.start_date) drops.push({type:"observed",label:"Price dropped since last verified observation",report:row,...observed,observed_at:row.observed_at});
   }
   const sort = options.sort || "newest";
   drops.sort((a, b) => sort === "percent" ? b.percent_drop - a.percent_drop : sort === "dollars" ? b.dollar_drop - a.dollar_drop : sort === "ending" ? String(a.report.valid_through_date || "9999-12-31").localeCompare(String(b.report.valid_through_date || "9999-12-31")) : String(b.observed_at).localeCompare(String(a.observed_at)));
