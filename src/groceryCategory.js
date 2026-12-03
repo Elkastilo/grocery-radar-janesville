@@ -51,7 +51,7 @@ function finishedProductClassification(fields={}) {
     if(cut==="Mozzarella Sticks" && !frozenContext && !/\b(?:breaded|battered|appetitos|mozzarella cheese sticks)\b/.test(name))continue;
     if(/\b(?:string cheese|cheese snack sticks|onion ring (?:chips|snacks)|onion rings? flavored)\b/.test(name))continue;
     if(["Egg Rolls","Spring Rolls","Potstickers","Pizza Rolls"].includes(cut)&&!frozenContext&&!/\b(?:frozen|appetizer)\b/.test(name))continue;
-    return result("Appetizers & Snacks",cut,"Finished appetizer identity: "+cut);
+    return result(cut==="Pizza Rolls"?"Pizza":"Appetizers & Snacks",cut,"Finished appetizer identity: "+cut);
   }
   const mexican=[["Taquitos",/\btaquitos?\b/],["Burritos",/\bburritos?\b/],["Enchiladas",/\benchiladas?\b/],["Quesadillas",/\bquesadillas?\b/],["Chimichangas",/\bchimichangas?\b/]];
   for(const [cut,pattern] of mexican)if(pattern.test(name)&&(frozenContext||cut==="Taquitos"))return result("Burritos & Mexican Foods",cut,"Finished Mexican food identity: "+cut);
