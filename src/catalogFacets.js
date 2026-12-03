@@ -24,6 +24,7 @@ function cleanCatalogFacets(input, department) {
 // Fixed labels are shared across retailers. Unknown items are deliberately left unclassified.
 const rules = {
   frozen: [
+    ["Appetizers & Snacks", /\bcorn\s*dogs?\b/, [["Corn Dogs", /\bcorn\s*dogs?\b/]]],
     ["Pizza", /\bpizzas?\b/, [["Pizza Rolls", /\bpizza rolls?\b/], ["Pepperoni", /\bpepperoni\b/], ["Supreme", /\bsupreme\b/], ["Meat Lovers", /\bmeat lovers?\b/], ["Cheese", /\b(?:cheese|margherita)\b/]]],
     ["Burritos & Mexican Foods", /\b(?:burritos?|enchiladas?|quesadillas?|taquitos?|chimichangas?|tacos?)\b/, [["Burritos", /\bburritos?\b/], ["Taquitos", /\btaquitos?\b/], ["Enchiladas", /\benchiladas?\b/], ["Quesadillas", /\bquesadillas?\b/], ["Chimichangas", /\bchimichangas?\b/], ["Tacos", /\btacos?\b/]]],
     ["Ice Cream & Desserts", /\b(?:ice cream|gelato|sherbet|sorbet|popsicles?|ice pops?|frozen yogurt|cheesecake|desserts?|frozen pies?)\b/, [["Ice Cream Bars", /\bice cream bars?\b/], ["Ice Cream Sandwiches", /\bice cream sandwiches\b/], ["Ice Cream", /\bice cream\b/], ["Frozen Yogurt", /\bfrozen yogurt\b/], ["Ice Pops", /\b(?:ice pops?|popsicles?)\b/], ["Sorbet & Sherbet", /\b(?:sorbet|sherbet)\b/]]],
