@@ -1202,6 +1202,35 @@ function updateIntelligenceOptions(departments){
   intelligenceOptions(f.type,[...new Set(groups.map(row=>row.type).filter(Boolean))].sort(),"All categories",f.type.value);
   intelligenceOptions(f.cut,[...new Set(groups.filter(row=>!f.type.value||row.type===f.type.value).map(row=>row.cut).filter(Boolean))].sort(),"All product types",f.cut.value);
 }
+async function loadClassificationAudit(offset=0){
+  const panel=document.querySelector("#classificationAuditPanel");if(!panel)return;
+  panel.textContent="Checking catalog classifications…";
+  try{
+    const data=await fetchJson("/api/admin/catalog-intelligence/classification-audit?offset="+Number(offset)+(adminQuery()?"&"+adminQuery().slice(1):""));
+    panel.innerHTML='<p class="field-help">'+Number(data.scanned)+' active products scanned · '+Number(data.total)+' suggested corrections · '+Number(data.reviewed_excluded)+' manually reviewed products excluded.</p><p class="field-help">Review product identity and storage before applying. Prices, images and product IDs will not change.</p>'+
+    (data.suggestions.length?'<form data-classification-audit-form>'+data.suggestions.map(row=>'<label class="inbox-card"><span class="inbox-card-main"><strong>'+escapeHtml(row.name)+'</strong><span>Current: '+escapeHtml([row.from_department,row.current.type,row.current.cut].filter(Boolean).join(" → "))+'</span><span>Suggested: '+escapeHtml([row.department,row.type,row.cut].filter(Boolean).join(" → "))+'</span><small>'+escapeHtml(row.reason)+'</small></span><input type="checkbox" name="audit_id" value="'+Number(row.id)+'"></label>').join("")+'<div class="card-actions"><button type="button" class="quiet-button" data-audit-select>Select all on page</button><button type="submit" class="primary-button">Apply reviewed corrections</button></div></form>':'<p>No additional corrections suggested by these rules.</p>')+
+    '<div class="card-actions"><button type="button" class="quiet-button" data-audit-prev '+(offset<=0?"disabled":"")+'>Previous</button><button type="button" class="quiet-button" data-audit-next '+(offset+100>=data.total?"disabled":"")+'>Next 100</button></div>';
+    panel.querySelector("[data-audit-prev]").onclick=()=>loadClassificationAudit(Math.max(0,offset-100));
+    panel.querySelector("[data-audit-next]").onclick=()=>loadClassificationAudit(offset+100);
+    const form=panel.querySelector("[data-classification-audit-form]");if(!form)return;
+    panel.querySelector("[data-audit-select]").onclick=()=>form.querySelectorAll('input[name="audit_id"]').forEach(el=>el.checked=true);
+    form.onsubmit=async event=>{
+      event.preventDefault();const ids=new Set(new FormData(form).getAll("audit_id").map(Number)), selected=data.suggestions.filter(row=>ids.has(Number(row.id)));
+      if(!selected.length||!window.confirm("Apply "+selected.length+" reviewed classification corrections?"))return;
+      const button=form.querySelector('[type="submit"]');button.disabled=true;
+      const groups=new Map();
+      for(const row of selected){const key=JSON.stringify([row.from_department,row.department,row.animal,row.type,row.cut]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
+      let done=0,failures=[];
+      for(const rows of groups.values()){
+        const row=rows[0],move=row.from_department!==row.department;
+        try{const result=await fetchJson("/api/admin/catalog-intelligence/"+(move?"move":"classify")+adminQuery(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:getPin(),ids:rows.map(r=>r.id),from_department:row.from_department,department:row.department,animal:row.animal,type:row.type,cut:row.cut,confirm:true})});done+=Number(result.count||0);}catch(error){failures.push(error.message);}
+      }
+      setMessage(attentionCenterMessage,done+" corrections applied."+(failures.length?" "+failures.length+" groups failed: "+failures[0]:""),failures.length?"warning":"success");
+      await loadClassificationAudit(0);
+    };
+  }catch(error){panel.textContent=error.message;}
+}
+
 async function loadCatalogIntelligence(){
   const output=document.querySelector("#catalogIntelligenceOutput"),button=document.querySelector("#catalogIntelligenceRefresh");
   if(!output||!intelligenceFilters)return;button.disabled=true;
@@ -1223,6 +1252,8 @@ async function loadCatalogIntelligence(){
       '<details class="admin-card compact-card"><summary>Category mappings ('+(data.aliases||[]).length+')</summary>'+(data.aliases||[]).map(a=>'<p class="field-help">'+escapeHtml([a.department,a.animal,a.from_type,a.from_cut].filter(Boolean).join(" / ")+" → "+[a.to_type,a.to_cut].filter(Boolean).join(" / "))+'</p>').join("")+'</details><div id="catalogEvidenceEditor"></div>'+
       '<form id="catalogRuleForm" class="form-grid"><h4>Teach the parser</h4><p class="field-help">Specific whole-word phrase in a product name; longer matching phrases take precedence. Only suggestions for future imports change.</p><label>Department<select name="department" required>'+data.departments.filter(value=>value!=="other").map(value=>'<option value="'+escapeHtml(value)+'">'+escapeHtml(value)+'</option>').join("")+'</select></label><label>Product name phrase<input name="phrase" required maxlength="100"></label><label>Animal (meat only)<input name="animal" maxlength="56"></label><label>Category<input name="type" required maxlength="56"></label><label>Product type or cut<input name="cut" maxlength="56"></label><button type="submit" class="primary-button">Save parser rule</button></form>'+
       '<details class="admin-card compact-card"><summary>Saved rules ('+data.rules.length+')</summary>'+data.rules.map(row=>'<article class="inbox-card"><div class="inbox-card-main"><strong>'+escapeHtml(row.phrase)+'</strong><span>'+escapeHtml([row.department,row.animal,row.type,row.cut].filter(Boolean).join(" → "))+'</span></div><button type="button" class="danger-button" data-rule-delete="'+Number(row.id)+'">Remove rule</button></article>').join("")+'</details>';
+    output.insertAdjacentHTML("afterbegin",'<section class="admin-card compact-card"><h4>Catalog Classification Audit</h4><p class="field-help">Find likely ingredient-versus-finished-product mistakes across the catalog.</p><button type="button" class="primary-button" data-run-classification-audit>Scan catalog</button><div id="classificationAuditPanel"></div></section>');
+    output.querySelector("[data-run-classification-audit]").onclick=()=>loadClassificationAudit(0);
     const bulk=output.querySelector("#catalogBulkClassify");
     output.querySelector("[data-intelligence-select]").onclick=()=>bulk.querySelectorAll('input[name="ids"]:not(:disabled)').forEach(n=>n.checked=true);
     output.querySelector("[data-intelligence-clear]").onclick=()=>bulk.querySelectorAll('input[name="ids"]').forEach(n=>n.checked=false);
