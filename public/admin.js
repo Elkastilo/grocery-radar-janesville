@@ -1223,6 +1223,45 @@ async function loadCatalogIntelligence(){
       '<details class="admin-card compact-card"><summary>Category mappings ('+(data.aliases||[]).length+')</summary>'+(data.aliases||[]).map(a=>'<p class="field-help">'+escapeHtml([a.department,a.animal,a.from_type,a.from_cut].filter(Boolean).join(" / ")+" → "+[a.to_type,a.to_cut].filter(Boolean).join(" / "))+'</p>').join("")+'</details><div id="catalogEvidenceEditor"></div>'+
       '<form id="catalogRuleForm" class="form-grid"><h4>Teach the parser</h4><p class="field-help">Specific whole-word phrase in a product name; longer matching phrases take precedence. Only suggestions for future imports change.</p><label>Department<select name="department" required>'+data.departments.filter(value=>value!=="other").map(value=>'<option value="'+escapeHtml(value)+'">'+escapeHtml(value)+'</option>').join("")+'</select></label><label>Product name phrase<input name="phrase" required maxlength="100"></label><label>Animal (meat only)<input name="animal" maxlength="56"></label><label>Category<input name="type" required maxlength="56"></label><label>Product type or cut<input name="cut" maxlength="56"></label><button type="submit" class="primary-button">Save parser rule</button></form>'+
       '<details class="admin-card compact-card"><summary>Saved rules ('+data.rules.length+')</summary>'+data.rules.map(row=>'<article class="inbox-card"><div class="inbox-card-main"><strong>'+escapeHtml(row.phrase)+'</strong><span>'+escapeHtml([row.department,row.animal,row.type,row.cut].filter(Boolean).join(" → "))+'</span></div><button type="button" class="danger-button" data-rule-delete="'+Number(row.id)+'">Remove rule</button></article>').join("")+'</details>';
+    const auditPanel=document.createElement("section");
+    auditPanel.className="admin-card compact-card";
+    auditPanel.innerHTML='<h4>Frozen catalog repair</h4><p class="field-help">Find incorrect published departments and types using saved ALDI collection evidence. Review before applying; prices and product IDs are preserved.</p><button type="button" class="secondary-button" data-audit-load>Scan existing catalog</button><div data-audit-output aria-live="polite"></div>';
+    output.prepend(auditPanel);
+    auditPanel.querySelector("[data-audit-load]").onclick=async()=>{
+      const button=auditPanel.querySelector("[data-audit-load]"),area=auditPanel.querySelector("[data-audit-output]");
+      button.disabled=true;
+      try{
+        const auditUrl="/api/admin/catalog-intelligence/frozen-audit"+adminQuery();
+        const audit=await fetchJson(auditUrl),rows=audit.suggestions||[];
+        area.innerHTML='<p class="field-help">'+escapeHtml(audit.note)+' '+Number(audit.total)+' suggested changes; showing '+rows.length+'.</p>'+
+          rows.map(row=>'<article class="inbox-card"><label class="inbox-card-main"><input type="checkbox" value="'+Number(row.id)+'" data-audit-choice><strong>'+escapeHtml(row.name)+'</strong><span>'+escapeHtml([row.brand,row.size].filter(Boolean).join(" · "))+'</span><span>'+escapeHtml([row.from_department,row.from_type,row.from_cut].filter(Boolean).join(" → ")+" → "+[row.department,row.type,row.cut].filter(Boolean).join(" / "))+'</span></label><a class="quiet-button" href="'+escapeHtml(row.source_url)+'" target="_blank" rel="noopener noreferrer">Collection evidence</a></article>').join("")+
+          (rows.length?'<div class="card-actions"><button type="button" class="quiet-button" data-audit-all>Select all suggestions shown</button><button type="button" class="primary-button" data-audit-apply>Apply selected corrections</button></div>':"");
+        area.querySelector("[data-audit-all]")?.addEventListener("click",()=>area.querySelectorAll("[data-audit-choice]").forEach(node=>node.checked=true));
+        area.querySelector("[data-audit-apply]")?.addEventListener("click",async event=>{
+          const apply=event.currentTarget,ids=new Set([...area.querySelectorAll("[data-audit-choice]:checked")].map(n=>Number(n.value))),chosen=rows.filter(row=>ids.has(row.id));
+          if(!chosen.length)return setMessage(attentionCenterMessage,"Select reviewed corrections first.","warning");
+          if(!window.confirm("Apply "+chosen.length+" reviewed corrections? Product identity, prices and images will not change."))return;
+          apply.disabled=true;let count=0;
+          try{
+            const latest=await fetchJson(auditUrl),fresh=new Map((latest.suggestions||[]).map(row=>[row.id,row]));
+            if(chosen.some(row=>JSON.stringify(row)!==JSON.stringify(fresh.get(row.id))))throw new Error("Suggestions changed. Scan again before applying.");
+            const groups=new Map();
+            for(const row of chosen){
+              const key=JSON.stringify([row.from_department,row.department,row.type,row.cut]);
+              if(!groups.has(key))groups.set(key,{from_department:row.from_department,department:row.department,type:row.type,cut:row.cut,animal:"",ids:[],confirm:true});
+              groups.get(key).ids.push(row.id);
+            }
+            for(const group of groups.values()){
+              const move=group.from_department!==group.department;
+              const result=await fetchJson("/api/admin/catalog-intelligence/"+(move?"move":"classify")+adminQuery(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...group,pin:getPin()})});
+              count+=Number(result.count||0);
+            }
+            setMessage(attentionCenterMessage,count+" catalog corrections applied.","success");
+            await loadCatalogIntelligence();
+          }catch(error){setMessage(attentionCenterMessage,(count?count+" corrections applied before the error. ":"")+error.message,"error");apply.disabled=false;}
+        });
+      }catch(error){area.textContent=error.message;}finally{button.disabled=false;}
+    };
     const bulk=output.querySelector("#catalogBulkClassify");
     output.querySelector("[data-intelligence-select]").onclick=()=>bulk.querySelectorAll('input[name="ids"]:not(:disabled)').forEach(n=>n.checked=true);
     output.querySelector("[data-intelligence-clear]").onclick=()=>bulk.querySelectorAll('input[name="ids"]').forEach(n=>n.checked=false);
@@ -4507,7 +4546,7 @@ function renderCategoryUrlPreview(data) {
       <div class="importer-product-main">
         <label class="importer-select" aria-label="Include ${escapeHtml(fields.name || `product ${index + 1}`)}"><input type="checkbox" name="selected" ${selected ? "checked" : ""}><span></span></label>
         <div class="importer-thumb" ${fields.image_url ? `data-import-image-frame data-import-image-url="${escapeHtml(fields.image_url)}"` : ""}>${imagePreview ? `<img src="${escapeHtml(imagePreview)}" alt="Sanitized product preview for ${escapeHtml(fields.name || "detected product")}" loading="lazy" decoding="async" data-import-image><span class="importer-image-fallback">Image unavailable</span><button class="importer-image-retry" type="button" data-retry-import-image hidden>Retry</button>` : '<span class="importer-image-fallback is-visible">No image</span>'}</div>
-        <div class="importer-product-identity"><strong data-display="name">${escapeHtml(fields.name || "Unnamed product")}</strong>${fields.brand ? `<span data-display="brand">${escapeHtml(fields.brand)}</span>` : '<span data-display="brand" hidden></span>'}<label class="importer-category-choice"><span>Category</span><select name="category">${importerCategoryOptions(fields.catalog_category)}</select></label>${fields.catalog_facets ? `<span>${escapeHtml(Object.values(fields.catalog_facets).filter(Boolean).join(" · "))}</span>` : ""}<span class="importer-mobile-package" data-display="package">${escapeHtml(packageLabel)}</span><div class="importer-mobile-meta"><span>${escapeHtml(category.retailer?.retailer_name || "Retailer not recognized")}</span>${confidenceBadge(product.overall_confidence)}</div></div>
+        <div class="importer-product-identity"><strong data-display="name">${escapeHtml(fields.name || "Unnamed product")}</strong>${fields.brand ? `<span data-display="brand">${escapeHtml(fields.brand)}</span>` : '<span data-display="brand" hidden></span>'}<label class="importer-category-choice"><span>Category</span><select name="category">${importerCategoryOptions(fields.catalog_category)}</select></label><span data-display="catalog-facets">${escapeHtml(Object.values(fields.catalog_facets || {}).filter(Boolean).join(" · ") || "Classification needs review")}</span><span class="importer-mobile-package" data-display="package">${escapeHtml(packageLabel)}</span><div class="importer-mobile-meta"><span>${escapeHtml(category.retailer?.retailer_name || "Retailer not recognized")}</span>${confidenceBadge(product.overall_confidence)}</div></div>
         <div class="importer-price"><strong data-display="price">${escapeHtml(priceLabel)}</strong><span data-price-required ${positiveImporterPrice(fields.price) === null ? "" : "hidden"}>Required</span></div>
         <div class="importer-regular"><span>Regular</span><strong data-display="regular_price">${escapeHtml(regularLabel)}</strong></div>
         <div class="importer-package"><strong data-display="package">${escapeHtml(packageLabel)}</strong></div>
@@ -4562,6 +4601,7 @@ function renderCategoryUrlPreview(data) {
       <div class="importer-location-note" data-category-location-note><strong>${locationValue === "confirmed_janesville" || locationValue === "confirmed_store_source" ? "Location confirmed." : "Location check required."}</strong> ${escapeHtml(category.location?.evidence || "This listing did not establish an exact store.")}</div>
       ${(category.warnings || []).length ? `<details class="importer-page-warnings"><summary>${category.warnings.length} page note${category.warnings.length === 1 ? "" : "s"}</summary>${category.warnings.map((warning) => `<p>⚠ ${escapeHtml(warning)}</p>`).join("")}</details>` : ""}
       <div class="importer-bulk-toolbar"><div><button class="importer-link" type="button" data-category-select-all>Select all</button><button class="importer-link" type="button" data-category-select-none>Clear selection</button></div><button class="primary-button" type="submit" data-import-save-top>Approve selected</button></div>
+      <div class="importer-location-note"><label><span>Batch department (selected products only)</span><select data-batch-department><option value="">Choose department</option>${importerCategoryOptions("").replace(/ selected(?=>)/g,"")}</select></label> <button type="button" class="secondary-button" data-batch-classify>Reclassify selected</button><p data-batch-classify-status role="status" aria-live="polite">Recalculates product types for the selected department without publishing.</p></div>
       <div class="importer-table-head" aria-hidden="true"><span></span><span>Image</span><span>Product</span><span>Current price</span><span>Store & location</span><span>Duplicate</span><span>Actions</span></div>
       <div class="importer-product-list" data-category-products>${productRows || '<div class="empty-state">No listing products were detected.</div>'}</div>
       <div class="importer-save-bar"><div class="importer-save-summary" aria-live="polite"><strong><span data-selected-count>0</span> selected</strong><span>Ready: <b data-ready-count>0</b></span><span>Needs details: <b data-needs-details-count>0</b></span><span>Confirm store: <b data-needs-store-count>0</b></span><span>Possible duplicates: <b data-duplicate-count>0</b></span><span>Images ready: <b data-image-ready-count>0</b></span></div><div class="importer-save-actions"><button class="quiet-button" type="button" data-product-url-cancel>Cancel</button><button class="primary-button" type="submit" data-import-save-bottom>Approve selected</button></div></div>
@@ -4583,6 +4623,32 @@ function renderCategoryUrlPreview(data) {
     preview.querySelectorAll("[data-import-save-top],[data-import-save-bottom]").forEach((button) => { button.disabled = ready === 0 || button.closest("[data-category-import-form]")?.dataset.batchApproving === "true"; button.textContent = ready ? `Approve ${ready} ready` : "Approve selected"; });
     preview.querySelectorAll("[data-category-product]").forEach((card) => card.classList.toggle("is-selected", !card.classList.contains("is-approved") && Boolean(card.querySelector('input[name="selected"]')?.checked)));
   };
+  preview.querySelector("[data-batch-classify]")?.addEventListener("click",async event=>{
+    const button=event.currentTarget,status=preview.querySelector("[data-batch-classify-status]"),department=preview.querySelector("[data-batch-department]").value;
+    const cards=[...preview.querySelectorAll("[data-category-product]")].filter(card=>!card.classList.contains("is-approved")&&card.querySelector('input[name="selected"]')?.checked);
+    if(!department||department==="other"||!cards.length){status.textContent="Select products and choose a department first.";return;}
+    if(!window.confirm("Reclassify "+cards.length+" selected products as "+department+"? Existing type suggestions will be recalculated; nothing is published."))return;
+    const names=cards.map(card=>collectImporterRowData(card).name||"");
+    button.disabled=true;
+    try{
+      const result=await fetchJson("/api/admin/catalog-intelligence/classification-preview"+adminQuery(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:getPin(),department,items:names.map(name=>({name}))})});
+      if(productUrlAnalysis!==data)return;
+      if(result.classifications?.length!==cards.length)throw new Error("Incomplete classification response.");
+      let updated=0,unknown=0;
+      cards.forEach((card,index)=>{
+        if(card.classList.contains("is-approved")||!card.querySelector('input[name="selected"]')?.checked||collectImporterRowData(card).name!==names[index])return;
+        const facets=result.classifications[index].facets||{};
+        const select=card.querySelector('select[name="category"]');if(!select)return;
+        select.value=department;
+        for(const key of ["animal","type","cut"]){const field=card.querySelector('[name="catalog_'+key+'"]');if(field)field.value=facets[key]||"";}
+        const display=card.querySelector('[data-display="catalog-facets"]');if(display)display.textContent=[facets.animal,facets.type,facets.cut].filter(Boolean).join(" · ")||"Classification needs review";
+        if(!facets.type)unknown++;
+        refreshImporterRowReadiness(card);updated++;
+      });
+      status.textContent=updated+" selected products reclassified. "+unknown+" have no confident product type; review before approving.";
+      updateSummary();
+    }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+  });
   preview.querySelector("[data-category-select-all]")?.addEventListener("click", () => { preview.querySelectorAll('[data-category-product] input[name="selected"]').forEach((input) => { if (!input.disabled && !input.closest("[data-category-product]")?.classList.contains("is-approved")) input.checked = true; }); if (category.adapter === "aldi" && preview.querySelector('.importer-location-controls select[name="price_location_confidence"]')?.value === "confirmed_janesville") preview.querySelector('.importer-location-controls select[name="price_location_confidence"]').dispatchEvent(new Event("change")); else updateSummary(); });
   preview.querySelector("[data-category-select-none]")?.addEventListener("click", () => { preview.querySelectorAll('[data-category-product] input[name="selected"]').forEach((input) => { input.checked = false; }); updateSummary(); });
   preview.querySelectorAll('[data-category-product] input[name="selected"]').forEach((input) => input.addEventListener("change", () => {
