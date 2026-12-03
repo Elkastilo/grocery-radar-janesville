@@ -54,6 +54,10 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(isAldiFrozenCollection("https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all/"),true);
  const snackUrl="https://www.aldi.us/store/aldi/collections/rc-all-snacks-candy";
  const snackExamples=[
+ ["Park Street Deli Vanilla Protein Pudding Cup","dairy","Refrigerated Desserts","Protein Pudding"],
+ ["Park Street Deli Chocolate Protein Pudding","dairy","Refrigerated Desserts","Protein Pudding"],
+ ["Sophiepops & Gumdrops Blind Box","snacks","Candy & Chocolate","Gummies"],
+ ["Sophiepops & Gumdrops Magical Peelable Gummy Cubes Blind Box","snacks","Candy & Chocolate","Gummies"],
  ["Mars Peanut M&M's","snacks","Candy & Chocolate","Chocolate"],
  ["Werther's Original Hard Caramel","snacks","Candy & Chocolate","Hard Candy"],
  ["Werther's Original Chewy Caramels","snacks","Candy & Chocolate","Caramels"],
@@ -87,6 +91,8 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(snackProductIdentity({name:"M&M's Chocolate Cookies"}),null);
  assert.equal(snackProductIdentity({name:"Frozen Chicken Sticks"}),null);
  assert.equal(snackProductIdentity({name:"Roasted Peanuts"}),null);
+ assert.equal(snackProductIdentity({name:"Collectible Toy Blind Box"}),null);
+ assert.equal(snackProductIdentity({name:"Vanilla Protein Pudding Mix"}),null);
  assert.equal(snackProductIdentity({name:"Peanut Butter Flavored Dog Treats"}),null);
  const frozenUrl="https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all";
  const examples=[
