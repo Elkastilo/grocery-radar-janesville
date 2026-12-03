@@ -1,32 +1,42 @@
-name: Prepare security dependency upgrades
+name: Verify dependency security upgrades
 on:
   pull_request:
     branches: [main]
 permissions:
   contents: read
 jobs:
-  security-upgrades:
+  dependency-security:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      NODE_ENV: test
+      EMAIL_TEST_MODE: "1"
+      PROTECTED_OWNER_EMAIL: "juricbu@gmail.com"
+      PROTECTED_OWNER_USERNAME: "elcastilo"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Resolve security patches without forced downgrades
+      - name: Install from committed lockfiles
+        run: npm ci --build-from-source=sqlite3
+      - name: Build shopper frontend
+        run: npm run build:all
+      - name: Verify production dependency audit
         run: |
-          npm install --package-lock-only --ignore-scripts multer@^2.5.0 nodemailer@^10.1.4 sharp@^0.35.5
-          npm audit fix --package-lock-only --ignore-scripts || true
-          npm --prefix client audit fix --package-lock-only --ignore-scripts || true
-      - name: Emit reviewable manifest and lockfile changes
+          npm audit --omit=dev --json > server-audit.json || true
+          npm --prefix client audit --json > client-audit.json || true
+          node -e 'for(const f of ["server-audit.json","client-audit.json"]){const a=require("./"+f);console.log(f,a.metadata?.vulnerabilities);if(!a.metadata)process.exit(1);const unexpected=Object.keys(a.vulnerabilities||{}).filter(k=>!(f==="server-audit.json"&&["tar","node-gyp","sqlite3"].includes(k)));if(unexpected.length){console.error("Unexpected advisories:",unexpected);process.exitCode=1;}if(a.metadata.vulnerabilities.critical)process.exitCode=1;}'
+      - name: Security headers, importer, and price repair tests
         run: |
-          node -e 'const fs=require("fs"),cp=require("child_process");for(const path of ["package.json","package-lock.json","client/package.json","client/package-lock.json"]){const before=JSON.parse(cp.execFileSync("git",["show","HEAD:"+path],{encoding:"utf8"})),after=JSON.parse(fs.readFileSync(path));if(path.endsWith("package-lock.json")){const changes={};for(const key of new Set([...Object.keys(before.packages),...Object.keys(after.packages)])){if(JSON.stringify(before.packages[key])!==JSON.stringify(after.packages[key]))changes[key]=after.packages[key]??null;}console.log("SECURITY_PATCH "+JSON.stringify({path,changes}));}else console.log("SECURITY_PATCH "+JSON.stringify({path,content:after}));}'
-      - name: Verify install and production build
-        run: |
-          npm ci
-          npm run build:all
-      - name: Recheck remaining production advisories
+          npm run test:security-headers
+          npm run test:product-importer
+          npm run test:admin-import-price-repair
+          npm run test:shopper-price-reports
+      - uses: actions/upload-artifact@v4
         if: always()
-        run: |
-          npm audit --omit=dev || true
-          npm --prefix client audit || true
+        with:
+          name: dependency-audit-results
+          path: |
+            server-audit.json
+            client-audit.json
