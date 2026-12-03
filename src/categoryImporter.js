@@ -7,6 +7,7 @@ const { extractGenericListing } = require("./importers/generic");
 const { extractFestivalListing } = require("./importers/festival");
 const { extractAldiCollection, ALDI_FULL_COLLECTION_LIMIT } = require("./importers/aldi");
 const { suggestCatalogFacets } = require("./catalogFacets");
+const { identifyForm, descriptionForm, validateProductForm } = require("./productFormValidation");
 const { CATEGORIES } = require("./validation");
 const { inferGroceryCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity } = require("./groceryCategory");
 
@@ -278,6 +279,8 @@ function classificationEvidence(fields={},adapter) {
   const titleDepartment=titleTypes.length===1&&!/\b(?:flavou?red|flavou?ring|extract|seasoning|syrup|with a side of|variety assortment)\b/.test(title)?titleTypes[0]:"";
   if(titleDepartment&&!identity)return {department:titleDepartment,source:"whole_product_phrase",conflict:types.some(t=>t!==titleDepartment)?"Product name and retailer product type disagree.":""};
   if(identity)return {department:identity.department,source:"product_identity",conflict:types.some(t=>t!==identity.department)?"Product identity and retailer product type disagree.":""};
+  const form=identifyForm(fields.name)||descriptionForm(fields.retailer_description);
+  if(form)return {department:form.department,source:"product_form_evidence",conflict:types.some(t=>t!==form.department)?"Product form and retailer product type disagree.":""};
   if(types.length===1)return {department:types[0],source:"retailer_product_type"};
   if(types.length>1)return {department:"",source:"conflicting_retailer_types",conflict:"Retailer product types disagree."};
   return null;
@@ -307,9 +310,11 @@ function catalogClassification(fields, adapter) {
   const category = importedProductCategory(fields, adapter);
   const retailerPath = String(fields.category || "").split(/\s*[>›|]\s*/);
   if (categoryFromRetailerLabel(retailerPath[0]) === category) retailerPath.shift();
-  const catalog_facets = suggestCatalogFacets({ ...fields, category: retailerPath.join(" > ") }, category);
+  let catalog_facets = suggestCatalogFacets({ ...fields, category: retailerPath.join(" > ") }, category);
   const evidence=classificationEvidence(fields,adapter);
-  return { ...fields, catalog_category: category, catalog_facets, meat_classification: category === "meat" ? catalog_facets : null, classification_source:evidence?.source || "department_or_name_inference", classification_review_reason:evidence?.conflict || (!catalog_facets?.type || category==="other" ? "Unrecognized product type; review retailer evidence." : "") };
+  const validation=validateProductForm(fields,category,catalog_facets,{dedicatedFrozen:adapter==="aldi"&&isAldiFrozenCollection(fields.collection_context)});
+  if(!catalog_facets?.type&&validation.form?.department===category)catalog_facets=validation.form.facets;
+  return { ...fields, catalog_category: category, catalog_facets, meat_classification: category === "meat" ? catalog_facets : null, classification_source:evidence?.source || "department_or_name_inference", classification_review_reason:evidence?.conflict || validation.reason || (!catalog_facets?.type || category==="other" ? "Unrecognized product type; review retailer evidence." : ""), classification_validation:validation.reason?"conflicting":validation.form?"corroborated":"limited_evidence" };
 }
 
 function extractCategory(htmlInput, pageUrl, stores = [], requestedMax = 25, options = {}) {
