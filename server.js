@@ -9434,32 +9434,46 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   const facetKeys = ["animal", "type", "cut"];
   const wanted = Object.fromEntries(facetKeys.map(key => [key, cleanText(request.query["catalog_" + key], 56)]));
   const facetOptions = new Map();
-  const filterOptions = { brands: new Set(), sizes: new Set(), claims: new Set() };
+  const filterOptions = { brands: new Set(), sizes: new Set(), claims: new Set(), verified_claims: new Set(), allergens: new Set() };
   const brandWanted = cleanText(request.query.brand,100).toLowerCase();
   const sizeWanted = cleanText(request.query.size,80).toLowerCase();
   const claimWanted = cleanText(request.query.claim,40);
-  const productClaims = name => {
-    const value=String(name||"").toLowerCase().replace(/-/g," ");
-    return [["Gluten-free",/\bgluten free\b/],["Organic",/\borganic\b/],["Sugar-free",/\bsugar free\b/],["Lactose-free",/\blactose free\b/],["Vegan",/\bvegan\b/],["Plant-based",/\bplant based\b/],["Whole grain",/\bwhole grain\b/]].filter(([,pattern])=>pattern.test(value)).map(([label])=>label);
-  };
+  const verifiedWanted=cleanText(request.query.verified_claim,40);
+  const allergenWanted=cleanText(request.query.allergen,40);
+  const freshnessWanted=["current","aging"].includes(request.query.freshness)?request.query.freshness:"";
+  const targetUnit=["oz","lb"].includes(request.query.unit)?request.query.unit:"";
+  const maxUnitPrice=targetUnit&&request.query.max_unit_price!==undefined?Number(request.query.max_unit_price):null;
+  const priceOnly=Boolean(Number.isInteger(storeId)||freshnessWanted||targetUnit);
+  if(maxUnitPrice!==null&&(!Number.isFinite(maxUnitPrice)||maxUnitPrice<=0))return response.status(400).json({error:"Enter a positive maximum unit price."});
   {
     const [productRows, reportRows] = await Promise.all([
       all(`SELECT products.id, products.display_name, products.category, products.preferred_brand AS brand, products.default_size_text AS size_text, products.product_attributes_json FROM products WHERE ${productFilters.join(" AND ")}`, productParams),
-      all(`SELECT pr.id, pr.item_name, pr.category, products.display_name, COALESCE(NULLIF(products.preferred_brand,''),pr.brand) AS brand, COALESCE(NULLIF(pr.size_text,''),products.default_size_text) AS size_text, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
+      all(`SELECT pr.id, pr.product_id, pr.item_name, pr.category, pr.price, pr.unit, pr.comparison_price, pr.comparison_unit, pr.unit_price, pr.status, pr.dispute_count, pr.proof_type, pr.price_type, pr.valid_from_date, pr.valid_through_date, pr.source_date, pr.observed_at, pr.source_checked_at, pr.submitted_at, products.display_name, COALESCE(NULLIF(products.preferred_brand,''),pr.brand) AS brand, COALESCE(NULLIF(pr.size_text,''),products.default_size_text) AS size_text, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
     ]);
-    const collect = rows => rows.filter(row => {
+    const collect = (rows,isReport=false) => rows.filter(row => {
       const facets = publicCatalogFacets(row, row.display_name || row.item_name);
       if (facets?.type || facets?.animal) facetOptions.set(JSON.stringify(facets), facets);
       if(!facetKeys.every(key => !wanted[key] || facets?.[key] === wanted[key])) return false;
-      const brand=cleanText(row.brand,100),size=cleanText(row.size_text,80),claims=productClaims(row.display_name||row.item_name);
+      const brand=cleanText(row.brand,100),size=cleanText(row.size_text,80),identity=productIntelligence(row,facets);
+      const claims=identity.claims.map(c=>c.label),verifiedClaims=identity.claims.filter(c=>c.source==="staff_verified_label").map(c=>c.label);
+      const allergens=[...new Set([...(identity.evidence?.contains||[]),...(identity.evidence?.may_contain||[])])];
       if(brand)filterOptions.brands.add(brand);
       if(size)filterOptions.sizes.add(size);
       for(const claim of claims)filterOptions.claims.add(claim);
-      return (!brandWanted||brand.toLowerCase()===brandWanted)&&(!sizeWanted||size.toLowerCase()===sizeWanted)&&(!claimWanted||claims.includes(claimWanted));
+      for(const claim of verifiedClaims)filterOptions.verified_claims.add(claim);
+      for(const allergen of allergens)filterOptions.allergens.add(allergen);
+      if(isReport){
+        if(freshnessWanted&&freshnessForPrice(row)!==freshnessWanted)return false;
+        if(targetUnit){
+          const comparable=canonicalUnitPrice(row.comparison_price??row.unit_price??row.price,row.comparison_unit||row.unit,targetUnit);
+          if(comparable===null||(maxUnitPrice!==null&&comparable>maxUnitPrice))return false;
+        }
+      }
+      return (!brandWanted||brand.toLowerCase()===brandWanted)&&(!sizeWanted||size.toLowerCase()===sizeWanted)&&(!claimWanted||claims.includes(claimWanted))&&(!verifiedWanted||verifiedClaims.includes(verifiedWanted))&&(!allergenWanted||allergens.includes(allergenWanted));
     }).map(row => row.id);
     const matchingProducts = collect(productRows);
-    const matchingReports = collect(reportRows);
-    if (facetKeys.some(key => wanted[key]) || brandWanted || sizeWanted || claimWanted) {
+    const matchingReports = collect(reportRows,true);
+    if (facetKeys.some(key => wanted[key]) || brandWanted || sizeWanted || claimWanted || verifiedWanted || allergenWanted || priceOnly) {
       productFilters.push("products.id IN (SELECT value FROM json_each(?))");
       productParams.push(JSON.stringify(matchingProducts));
       filters.push("pr.id IN (SELECT value FROM json_each(?))");
@@ -9476,7 +9490,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
     params
   );
 
-  const products = await all(
+  const products = priceOnly ? [] : await all(
     `
       SELECT ${productSelectColumns("products")}
       FROM products
@@ -9495,7 +9509,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   const enrichedProducts = await enrichProductsWithBestStoreLocations(products);
   response.json({
     products: enrichedProducts.map(formatPublicProduct),
-    reports: enrichedReports.map(formatPublicReport),
+    reports: enrichedReports.map(row=>{const report=formatPublicReport(row);return targetUnit?{...report,filtered_unit_price:canonicalUnitPrice(row.comparison_price??row.unit_price??row.price,row.comparison_unit||row.unit,targetUnit),filtered_unit:targetUnit}:report;}),
     catalog_facets: [...facetOptions.values()],
     catalog_filter_options: Object.fromEntries(Object.entries(filterOptions).map(([key,values])=>[key,[...values].sort((a,b)=>a.localeCompare(b)).slice(0,300)])),
     search: { normalized_query: searchResolution.normalized, matched_alias: searchResolution.alias ? searchResolution.effective : "" }
