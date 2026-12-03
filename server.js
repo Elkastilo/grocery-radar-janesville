@@ -8,7 +8,7 @@ const express = require("express");
 const bcrypt = require("bcrypt");
 const session = require("express-session");
 const multer = require("multer");
-const { cleanCatalogFacets, suggestCatalogFacets } = require("./src/catalogFacets");
+const { cleanCatalogFacets, suggestCatalogFacets, reviewedCatalogIdentity } = require("./src/catalogFacets");
 const { CLAIMS, ALLERGENS, productIntelligence, verifyAttributePayload, comparableWeightPrice, applyCategoryAlias } = require("./src/productIntelligence");
 let categoryAliases = [];
 const { classifyMeat } = require("./src/meatClassification");
@@ -18357,9 +18357,23 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
     const classificationRules = await catalogClassificationRules();
     const matchDuplicates = createDuplicateMatcher(products,priorImports);
     if (analysis.url_type === "category") {
+      const reviewedRows=await all("SELECT id,display_name,preferred_brand,default_size_text,category,status,product_attributes_json FROM products WHERE status='active' AND CASE WHEN json_valid(product_attributes_json) THEN COALESCE(json_extract(product_attributes_json,'$.import_classification.version'),0) ELSE 0 END>=3");
+      const reviewedById=new Map(reviewedRows.map(row=>[Number(row.id),row]));
       analysis.products = analysis.products.map((item) => {
-        item = {...item,fields:applyCatalogRules(item.fields,classificationRules)};
         const duplicateCandidates = matchDuplicates(item.fields, analysis.retailer.store_id);
+        const reviewed=reviewedCatalogIdentity(item.fields,duplicateCandidates,reviewedById);
+        let classified=applyCatalogRules(item.fields,classificationRules);
+        let reviewReason="";
+        if(reviewed){
+          if(classified.catalog_category!==reviewed.department&&analysis.adapter==="aldi"&&isAldiFrozenCollection(analysis.source_url)){
+            reviewReason="Saved classification conflicts with the frozen collection. Verify the package and storage.";
+          }else{
+            classified={...classified,catalog_category:reviewed.department,catalog_facets:reviewed.facets,meat_classification:reviewed.department==="meat"?reviewed.facets:null,classification_source:"reviewed_exact_identity"};
+            classified.intelligence=productIntelligence({...classified,category:reviewed.department},reviewed.facets);
+          }
+        }
+        if(!classified.catalog_facets?.type||classified.catalog_category==="other")reviewReason=reviewReason||"Unrecognized product type; review the retailer evidence.";
+        item={...item,fields:{...classified,classification_review_reason:reviewReason}};
         return {
           ...item,
           location: analysis.adapter === "aldi" ? analysis.location : item.location,
