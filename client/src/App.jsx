@@ -46,7 +46,7 @@ const categories = [
   { label: 'Snacks & Sweets', value: 'snacks' },
   { label: 'Beverages', value: 'drinks' },
   { label: 'Prepared Food', value: 'prepared food' },
-  { label: 'Household', value: 'household' },
+  { label: 'Household Essentials', value: 'household' },
   { label: 'Health & Personal Care', value: 'personal care' },
   { label: 'Baby', value: 'baby' },
   { label: 'Pet Supplies', value: 'pet' },
