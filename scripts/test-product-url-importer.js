@@ -36,7 +36,8 @@ function namedFunctionSource(source, name) {
 }
 
 function loadNamedFunction(source, name) {
-  return Function(`"use strict"; ${namedFunctionSource(source, name)}; return ${name};`)();
+  return Function(`"use strict";
+require("./test-savings-price-basis"); ${namedFunctionSource(source, name)}; return ${name};`)();
 }
 
 async function expectCode(promise, code) {
