@@ -557,7 +557,8 @@ function pendingCatalogFacets(input, department) {
     animal: input.catalog_animal, type: input.catalog_type, cut: input.catalog_cut
   }, department);
   const inferred = suggestCatalogFacets({ name: input.name || input.item_name }, department);
-  const facets = applyCategoryAlias(supplied || inferred,department,categoryAliases) || supplied || inferred;
+  const chosen = supplied?.type ? supplied : inferred;
+  const facets = applyCategoryAlias(chosen,department,categoryAliases) || chosen;
   return facets ? JSON.stringify({ department, version: input.confirm_classification === true && supplied?.type ? 3 : 2, ...facets }) : null;
 }
 
