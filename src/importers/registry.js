@@ -15,7 +15,7 @@ const RETAILERS = Object.freeze([
   { id: "santamaria", label: "Santa Maria Supermarket", domains: [], adapter: "generic", capabilities: { product: STATUS.UNTESTED, category: STATUS.UNTESTED, search: STATUS.UNTESTED, pagination: STATUS.UNTESTED, store_price: STATUS.UNAVAILABLE } },
   { id: "samsclub", label: "Sam's Club", domains: ["samsclub.com"], adapter: "generic", capabilities: { product: STATUS.PARTIAL, category: STATUS.UNAVAILABLE, search: STATUS.UNAVAILABLE, pagination: STATUS.UNAVAILABLE, store_price: STATUS.UNAVAILABLE } },
   { id: "dollartree", label: "Dollar Tree", domains: ["dollartree.com"], adapter: "generic", capabilities: { product: STATUS.PARTIAL, category: STATUS.PARTIAL, search: STATUS.PARTIAL, pagination: STATUS.PARTIAL, store_price: STATUS.UNAVAILABLE } },
-  { id: "dollargeneral", label: "Dollar General", domains: ["dollargeneral.com"], adapter: "generic", capabilities: { product: STATUS.PARTIAL, category: STATUS.PARTIAL, search: STATUS.PARTIAL, pagination: STATUS.PARTIAL, store_price: STATUS.UNAVAILABLE } }
+  { id: "dollargeneral", label: "Dollar General", domains: ["dollargeneral.com"], adapter: "dollargeneral", source_policy: "authorized_data_only", capabilities: { product: STATUS.UNTESTED, category: STATUS.UNTESTED, search: STATUS.UNTESTED, pagination: STATUS.UNTESTED, store_price: STATUS.UNAVAILABLE } }
 ]);
 
 function normalizedHostname(value) {
@@ -32,6 +32,7 @@ function classifyUrl(value, retailer = retailerDefinition(value)) {
   let url;
   try { url = new URL(String(value || "")); } catch { return "unsupported"; }
   const path = url.pathname.toLowerCase();
+  if (retailer?.id === "dollargeneral" && /^\/c(?:\/|$)/.test(path)) return "category";
   if (retailer?.id === "walmart" && /^\/store\/\d+-[a-z0-9-]+\/[a-z0-9-]+\/?$/.test(path)) return "store_category";
   if (retailer?.id === "aldi") {
     if (/\/detail\/ps\/p\/|\/store\/aldi\/products\/\d+-/.test(path)) return "product";
@@ -50,8 +51,10 @@ function resolveAdapter(value) {
   return { retailer, adapter: retailer?.adapter || "generic", page_type: classifyUrl(value, retailer), supported: Boolean(retailer) };
 }
 
+function requiresAuthorizedData(value) { return retailerDefinition(value)?.source_policy === "authorized_data_only"; }
+
 function supportMatrix() {
   return RETAILERS.map(({ id, label, adapter, capabilities }) => ({ retailer: id, label, adapter, ...capabilities }));
 }
 
-module.exports = { STATUS, RETAILERS, normalizedHostname, retailerDefinition, classifyUrl, resolveAdapter, supportMatrix };
+module.exports = { STATUS, RETAILERS, normalizedHostname, retailerDefinition, classifyUrl, resolveAdapter, supportMatrix, requiresAuthorizedData };
