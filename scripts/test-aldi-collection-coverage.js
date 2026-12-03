@@ -107,6 +107,29 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(snackProductIdentity({name:"Collectible Toy Blind Box"}),null);
  assert.equal(snackProductIdentity({name:"Vanilla Protein Pudding Mix"}),null);
  assert.equal(snackProductIdentity({name:"Peanut Butter Flavored Dog Treats"}),null);
+ const {specificRetailerDepartments}=require("../src/categoryImporter");
+ const taxonomyCases=[
+ ["Unfamiliar Item A","Snacks","refrigerated dips","prepared food"],
+ ["Unfamiliar Item B","Pantry","energy drinks","drinks"],
+ ["Unfamiliar Item C","Produce","canned vegetables","pantry"],
+ ["Unfamiliar Item D","Household","dog treats","pet"],
+ ["Unfamiliar Item E","Snacks","infant formula","baby"],
+ ["Unfamiliar Item F","Pantry","laundry detergent","household"],
+ ["Unfamiliar Item G","Snacks","refrigerated desserts","dairy"],
+ ["Unfamiliar Item H","Pantry","frozen meals","frozen"],
+ ["Unfamiliar Item I","Dairy","fresh seafood","meat"],
+ ["Unfamiliar Item J","Snacks","fresh bread","bakery"]
+ ];
+ assert.deepEqual(specificRetailerDepartments({product_type:"Chocolate Candy",category:"Snacks & Candy"}),["snacks"]);
+ assert.deepEqual(new Set(specificRetailerDepartments({product_type:"fresh fruit",category:"canned fruit"})),new Set(["produce","pantry"]));
+ // Adapter fixture uses retailer tracking properties; assert the exact taxonomy function independently.
+ for(const [name,department,product_type,expected] of taxonomyCases)assert.deepEqual(specificRetailerDepartments({name,department,product_type}),[expected]);
+ const {catalogClassification}=require("../src/categoryImporter");
+ for(const [name,department,product_type,expected] of taxonomyCases)assert.equal(catalogClassification({name,department,product_type},"aldi").catalog_category,expected);
+ const conflict=catalogClassification({name:"Park Street Deli Vanilla Protein Pudding Cup",product_type:"candy",department:"Snacks"},"aldi");
+ assert.equal(conflict.catalog_category,"dairy");assert.ok(conflict.classification_review_reason);
+ const unknownClass=catalogClassification({name:"Unfamiliar Item Z",department:"Snacks"},"aldi");
+ assert.ok(unknownClass.classification_review_reason);
  const frozenUrl="https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all";
  const examples=[
  ["Appetitos Mozzarella Cheese Sticks","Dairy","Appetizers & Snacks","Mozzarella Sticks"],
