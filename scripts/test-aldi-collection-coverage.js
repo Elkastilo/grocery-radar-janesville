@@ -125,6 +125,25 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  // Adapter fixture uses retailer tracking properties; assert the exact taxonomy function independently.
  for(const [name,department,product_type,expected] of taxonomyCases)assert.deepEqual(specificRetailerDepartments({name,department,product_type}),[expected]);
  const {catalogClassification}=require("../src/categoryImporter");
+ const bakeryCases=[
+ ["Livegfree Gluten Free Cranberry Glazed Donuts - 6 Count","Donuts","Glazed Donuts"],
+ ["Livegfree Gluten Free Pumpkin Glazed Donuts - 6 Count","Donuts","Glazed Donuts"],
+ ["Benton's Chocolatey Coconut Macaroons - 6 Count","Cookies & Macaroons","Coconut Macaroons"],
+ ["Bake Shop Pecan Pie","Pies","Pecan Pie"],
+ ["Bake Shop Dutch Apple Pie","Pies","Dutch Apple Pie"],
+ ["French Macarons","Cookies & Macaroons","Macarons"],
+ ["Powdered Donut Holes","Donuts","Donut Holes"]
+ ];
+ for(const [name,type,cut] of bakeryCases){
+   const result=catalogClassification({name},"aldi");
+   assert.equal(result.catalog_category,"bakery",name);
+   assert.deepEqual(result.catalog_facets,{animal:"",type,cut},name);
+ }
+ const {bakeryProductIdentity}=require("../src/groceryCategory");
+ for(const name of ["Frozen Apple Pie","Chicken Pot Pie","Apple Pie Filling","Pie Crusts","Donut Mix","Pumpkin Pie Spice","Chocolate Donut Flavored Coffee","Apple Pie Bars","Apple Pie Scented Candle","Apple Pie Protein Bar"])assert.equal(bakeryProductIdentity({name}),null,name);
+ assert.equal(catalogClassification({name:"Frozen Apple Pie",collection_context:"rc-frozen-foods"},"aldi").catalog_category,"frozen");
+ assert.equal(catalogClassification({name:"Fit & Active Cheddar Cheese Rice Snacks"},"aldi").catalog_category,"snacks");
+
  for(const [name,department,product_type,expected] of taxonomyCases)assert.equal(catalogClassification({name,department,product_type},"aldi").catalog_category,expected);
  const conflict=catalogClassification({name:"Park Street Deli Vanilla Protein Pudding Cup",product_type:"candy",department:"Snacks"},"aldi");
  assert.equal(conflict.catalog_category,"dairy");assert.ok(conflict.classification_review_reason);
