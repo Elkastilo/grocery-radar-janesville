@@ -7860,3 +7860,31 @@ pinInput.value = localStorage.getItem("groceryRadarAdminPin") || "";
 
 normalizeLegacyAdminLocation();
 boot().catch((error) => setAdminMessage(error.message, "error"));
+
+  
+// Manual catalog scan, separate from the auto-refreshing Operations Center.
+document.querySelector("#catalogAuditRun")?.addEventListener("click", async event => {
+  const button=event.currentTarget;
+  const message=document.querySelector("#catalogAuditMessage");
+  const results=document.querySelector("#catalogAuditResults");
+  button.disabled=true; message.textContent="Checking the full catalog…"; results.replaceChildren();
+  try {
+    const data=await fetchJson(`/api/admin/operations/catalog-audit${adminQuery()}`);
+    const append=(label,value,detail="")=>{
+      const line=document.createElement("div");
+      const heading=document.createElement("strong"); heading.textContent=label+": "+value; line.append(heading);
+      if(detail){const note=document.createElement("p");note.className="field-help";note.textContent=detail;line.append(note);}
+      results.append(line);
+    };
+    append("Active products",data.totals.active_products);
+    append("Approved reports",data.totals.approved_reports);
+    for(const [group,checks] of Object.entries({Reports:data.reports,Products:data.products})){
+      const title=document.createElement("h4");title.textContent=group;results.append(title);
+      for(const [key,check] of Object.entries(checks)) append(key.replaceAll("_"," "),check.count,check.sample_ids.length?"Sample IDs: "+check.sample_ids.join(", "):"");
+    }
+    append("Duplicate name candidates",data.duplicate_name_candidates.count,data.duplicate_name_candidates.samples.map(x=>x.first_product_id).join(", "));
+    append("Duplicate verified barcode candidates",data.duplicate_verified_barcodes.count,data.duplicate_verified_barcodes.samples.map(x=>x.first_product_id).join(", "));
+    message.textContent="Scan complete. "+data.disclaimer;
+  } catch(error){message.textContent="Audit could not complete: "+error.message;}
+  finally{button.disabled=false;}
+});
