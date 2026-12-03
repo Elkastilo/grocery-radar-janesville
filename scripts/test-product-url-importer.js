@@ -816,7 +816,41 @@ async function main() {
   assert.equal(findDuplicateCandidates({ name: "Milk", raw_size_text: "6 oz", gtin: "12345678" }, [{ id: 4, display_name: "Milk", default_size_text: "6 oz", upc: "87654321" }], [], 1).length, 0);
   assert.equal(findDuplicateCandidates({ name: "Apples", sku: "abc", raw_size_text: "5 lb" }, [], [{ ...prior[0], sku: "abc" }], 1).length, 0);
 }
-console.log("Product/category extraction, compact UI, price confidence, duplicate, SSRF, and safe image preview tests passed.");
+{
+    const { suggestCatalogFacets } = require("../src/catalogFacets");
+    const { inferGroceryCategory } = require("../src/groceryCategory");
+    const cases = [
+      ["frozen", "Pepperoni Pizza", "Pizza", "Pepperoni"],
+      ["frozen", "Beef & Bean Burrito", "Burritos & Mexican Foods", "Burritos"],
+      ["frozen", "Chicken Alfredo Fettuccine", "Frozen Meals", "Pasta Meals"],
+      ["frozen", "Frozen Broccoli Florets", "Frozen Vegetables", "Broccoli"],
+      ["frozen", "Vanilla Ice Cream Sandwiches", "Ice Cream & Desserts", "Ice Cream Sandwiches"],
+      ["pantry", "Angel Hair 16 oz", "Pasta", "Angel Hair"],
+      ["pantry", "Fettuccine 16 oz", "Pasta", "Fettuccine"],
+      ["pantry", "Penne Rigate", "Pasta", "Penne"],
+      ["pantry", "Spaghetti Sauce", "Sauces & Condiments", "Pasta Sauce"],
+      ["pantry", "Jasmine Rice", "Rice & Grains", "Jasmine Rice"],
+      ["produce", "Honeycrisp Apples", "Apples", "Honeycrisp"],
+      ["produce", "Cherry Tomatoes", "Tomatoes", "Cherry Tomatoes"],
+      ["dairy", "Greek Yogurt", "Yogurt", "Greek Yogurt"],
+      ["snacks", "Nacho Cheese Tortilla Chips", "Chips", "Tortilla Chips"],
+      ["bakery", "Sourdough Bread", "Bread", "Sourdough"],
+      ["drinks", "Ground Coffee", "Coffee", "Ground Coffee"],
+      ["prepared food", "Pasta Salad", "Salads", "Pasta Salad"],
+      ["household", "Paper Towels", "Paper Products", "Paper Towels"],
+      ["health / personal care", "Shampoo", "Hair Care", "Shampoo"],
+      ["baby", "Baby Wipes", "Diapers & Wipes", "Wipes"],
+      ["pet", "Dry Dog Food", "Dog Food", "Dry Food"]
+    ];
+    for (const [department, name, type, cut] of cases) {
+      assert.deepEqual(suggestCatalogFacets({ name, category: department }, department), { animal: "", type, cut }, name);
+    }
+    assert.deepEqual(suggestCatalogFacets({ name: "Fettuccine", category: "Pantry > Other" }, "pantry"), { animal: "", type: "Pasta", cut: "Fettuccine" });
+    assert.equal(suggestCatalogFacets({ name: "Unidentified Product", category: "Frozen Foods" }, "frozen"), null);
+    assert.equal(inferGroceryCategory("Fettuccine 16 oz"), "pantry");
+    assert.equal(inferGroceryCategory("Angel Hair 16 oz"), "pantry");
+  }
+  console.log("Product/category extraction, compact UI, price confidence, duplicate, SSRF, and safe image preview tests passed.");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });
