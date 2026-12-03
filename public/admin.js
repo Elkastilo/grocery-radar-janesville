@@ -1170,6 +1170,85 @@ async function scanCatalogHealth() {
 }
 document.querySelector("#catalogHealthScan")?.addEventListener("click",scanCatalogHealth);
 
+async function loadGuestReviewQueue() {
+  const output=document.querySelector("#guestReviewOutput"),button=document.querySelector("#guestReviewRefresh");
+  if(!output)return;button.disabled=true;
+  try {
+    const data=await fetchJson("/api/admin/guest-quality-reviews"+adminQuery());
+    const render=(row,pending)=>'<article class="inbox-card"><div class="inbox-card-main"><strong>'+escapeHtml(row.display_name)+' · '+escapeHtml(row.store_name)+'</strong><span>'+Number(row.rating)+'/5 · '+escapeHtml(pending?"Pending guest observation":Number(row.report_count)+" report(s): "+row.reasons)+'</span><p>'+escapeHtml(row.comment||"No comment")+'</p>'+(pending?'<span>'+escapeHtml((()=>{try{return JSON.parse(row.tags_json).join(" · ")}catch{return ""}})())+'</span>':"")+'</div><div class="card-actions"><button type="button" class="primary-button" data-guest-decision="visible" data-review-id="'+Number(pending?row.id:row.review_id)+'">'+(pending?"Approve":"Keep visible")+'</button><button type="button" class="danger-button" data-guest-decision="hidden" data-review-id="'+Number(pending?row.id:row.review_id)+'">'+(pending?"Reject":"Hide")+'</button></div></article>';
+    output.innerHTML='<h4>Pending submissions ('+data.pending.length+')</h4>'+(data.pending.map(row=>render(row,true)).join("")||'<p class="field-help">No pending guest reviews.</p>')+'<h4>Reported reviews ('+data.reports.length+')</h4>'+(data.reports.map(row=>render(row,false)).join("")||'<p class="field-help">No open guest reports.</p>');
+    output.querySelectorAll("[data-guest-decision]").forEach(node=>node.addEventListener("click",async()=>{
+      const status=node.dataset.guestDecision;
+      const reason=status==="hidden"?window.prompt("Reason for hiding or rejecting this review:"):"Reviewed by staff";
+      if(reason===null||!reason.trim())return;
+      node.disabled=true;
+      try{await fetchJson("/api/admin/guest-quality-reviews/"+Number(node.dataset.reviewId)+"/moderate"+adminQuery(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:getPin(),status,reason})});await loadGuestReviewQueue();}
+      catch(error){node.disabled=false;setMessage(attentionCenterMessage,error.message,"error");}
+    }));
+  }catch(error){output.textContent=error.message;}finally{button.disabled=false;}
+}
+document.querySelector("#guestReviewRefresh")?.addEventListener("click",loadGuestReviewQueue);
+
+let intelligenceOffset=0, intelligenceGroups=[];
+const intelligenceFilters=document.querySelector("#catalogIntelligenceFilters");
+function intelligenceOptions(select,values,allLabel,chosen){
+  select.innerHTML='<option value="">'+escapeHtml(allLabel)+'</option>'+values.map(value=>'<option value="'+escapeHtml(value)+'">'+escapeHtml(value)+'</option>').join("");
+  select.value=values.includes(chosen)?chosen:"";
+}
+function updateIntelligenceOptions(departments){
+  const f=intelligenceFilters.elements;
+  if(departments)intelligenceOptions(f.department,departments,"All departments",f.department.value);
+  const groups=intelligenceGroups.filter(row=>!f.department.value||row.department===f.department.value);
+  intelligenceOptions(f.type,[...new Set(groups.map(row=>row.type).filter(Boolean))].sort(),"All categories",f.type.value);
+  intelligenceOptions(f.cut,[...new Set(groups.filter(row=>!f.type.value||row.type===f.type.value).map(row=>row.cut).filter(Boolean))].sort(),"All product types",f.cut.value);
+}
+async function loadCatalogIntelligence(){
+  const output=document.querySelector("#catalogIntelligenceOutput"),button=document.querySelector("#catalogIntelligenceRefresh");
+  if(!output||!intelligenceFilters)return;button.disabled=true;
+  try{
+    const query=new URLSearchParams(new FormData(intelligenceFilters));query.set("offset",intelligenceOffset);
+    const data=await fetchJson("/api/admin/catalog-intelligence?"+query.toString()+(adminQuery()?"&"+adminQuery().replace(/^\?/,""):""));
+    intelligenceGroups=data.groups;intelligenceFilters.hidden=false;updateIntelligenceOptions(data.departments);
+    const f=intelligenceFilters.elements,department=f.department.value;
+    const groups=data.groups.filter(row=>!department||row.department===department);
+    output.innerHTML='<details class="admin-card compact-card"><summary>Classification tree ('+groups.length+' populated groups)</summary>'+groups.map(row=>'<p class="field-help">'+escapeHtml([row.department,row.animal,row.type||"Unclassified",row.cut].filter(Boolean).join(" → "))+' · '+Number(row.count)+'</p>').join("")+'</details>'+
+      '<p class="field-help">Showing '+(data.total?intelligenceOffset+1:0)+'–'+Math.min(intelligenceOffset+100,data.total)+' of '+Number(data.total)+' products. Select one department to make bulk changes.</p>'+
+      '<form id="catalogBulkClassify"><div class="card-actions"><button type="button" data-intelligence-select class="quiet-button">Select all on page</button><button type="button" data-intelligence-clear class="quiet-button">Clear selection</button></div>'+
+      data.products.map(row=>'<label class="inbox-card"><input type="checkbox" name="ids" value="'+Number(row.id)+'" '+(!department||department!==row.department?"disabled":"")+'><span class="inbox-card-main"><strong>'+escapeHtml(row.name)+'</strong><span>'+escapeHtml([row.brand,row.size,row.department,row.animal,row.type||"Unclassified",row.cut].filter(Boolean).join(" · "))+'</span></span></label>').join("")+
+      '<div class="card-actions"><button type="button" data-intelligence-prev class="quiet-button" '+(intelligenceOffset===0?"disabled":"")+'>Previous 100</button><button type="button" data-intelligence-next class="quiet-button" '+(intelligenceOffset+100>=data.total?"disabled":"")+'>Next 100</button></div>'+
+      '<div class="form-grid"><label>Animal (meat only)<input name="animal" maxlength="56"></label><label>New category<input name="type" required maxlength="56"></label><label>Product type or cut<input name="cut" maxlength="56"></label><button type="submit" class="primary-button" '+(!department||department==="other"?"disabled":"")+'>Apply to selected products</button></div></form>'+
+      '<form id="catalogRuleForm" class="form-grid"><h4>Teach the parser</h4><p class="field-help">Specific whole-word phrase in a product name; longer matching phrases take precedence. Only suggestions for future imports change.</p><label>Department<select name="department" required>'+data.departments.filter(value=>value!=="other").map(value=>'<option value="'+escapeHtml(value)+'">'+escapeHtml(value)+'</option>').join("")+'</select></label><label>Product name phrase<input name="phrase" required maxlength="100"></label><label>Animal (meat only)<input name="animal" maxlength="56"></label><label>Category<input name="type" required maxlength="56"></label><label>Product type or cut<input name="cut" maxlength="56"></label><button type="submit" class="primary-button">Save parser rule</button></form>'+
+      '<details class="admin-card compact-card"><summary>Saved rules ('+data.rules.length+')</summary>'+data.rules.map(row=>'<article class="inbox-card"><div class="inbox-card-main"><strong>'+escapeHtml(row.phrase)+'</strong><span>'+escapeHtml([row.department,row.animal,row.type,row.cut].filter(Boolean).join(" → "))+'</span></div><button type="button" class="danger-button" data-rule-delete="'+Number(row.id)+'">Remove rule</button></article>').join("")+'</details>';
+    const bulk=output.querySelector("#catalogBulkClassify");
+    output.querySelector("[data-intelligence-select]").onclick=()=>bulk.querySelectorAll('input[name="ids"]:not(:disabled)').forEach(n=>n.checked=true);
+    output.querySelector("[data-intelligence-clear]").onclick=()=>bulk.querySelectorAll('input[name="ids"]').forEach(n=>n.checked=false);
+    output.querySelector("[data-intelligence-prev]").onclick=()=>{intelligenceOffset=Math.max(0,intelligenceOffset-100);loadCatalogIntelligence();};
+    output.querySelector("[data-intelligence-next]").onclick=()=>{intelligenceOffset+=100;loadCatalogIntelligence();};
+    bulk.elements.type.value=f.type.value;bulk.elements.cut.value=f.cut.value;
+    bulk.onsubmit=async(event)=>{
+      event.preventDefault();const form=new FormData(bulk),ids=form.getAll("ids").map(Number);
+      if(!ids.length){setMessage(attentionCenterMessage,"Select products first.","warning");return;}
+      if(!window.confirm("Apply this classification to "+ids.length+" selected products? Prices and identity will not change."))return;
+      const submit=bulk.querySelector('[type="submit"]');submit.disabled=true;
+      try{const result=await fetchJson("/api/admin/catalog-intelligence/classify"+adminQuery(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:getPin(),department,ids,animal:form.get("animal"),type:form.get("type"),cut:form.get("cut")})});setMessage(attentionCenterMessage,result.message,"success");intelligenceOffset=0;await loadCatalogIntelligence();}
+      catch(error){setMessage(attentionCenterMessage,error.message,"error");submit.disabled=false;}
+    };
+    const rule=output.querySelector("#catalogRuleForm");if(department&&department!=="other")rule.elements.department.value=department;
+    rule.onsubmit=async(event)=>{event.preventDefault();const submit=rule.querySelector('[type="submit"]');submit.disabled=true;try{const result=await fetchJson("/api/admin/catalog-intelligence/rules"+adminQuery(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:getPin(),...Object.fromEntries(new FormData(rule))})});setMessage(attentionCenterMessage,result.message,"success");await loadCatalogIntelligence();}catch(error){setMessage(attentionCenterMessage,error.message,"error");submit.disabled=false;}};
+    output.querySelectorAll("[data-rule-delete]").forEach(node=>node.onclick=async()=>{if(!window.confirm("Remove this parser rule?"))return;try{await fetchJson("/api/admin/catalog-intelligence/rules/"+Number(node.dataset.ruleDelete)+adminQuery(),{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:getPin()})});await loadCatalogIntelligence();}catch(error){setMessage(attentionCenterMessage,error.message,"error");}});
+  }catch(error){output.textContent=error.message;}finally{button.disabled=false;}
+}
+document.querySelector("#catalogIntelligenceRefresh")?.addEventListener("click",()=>{intelligenceOffset=0;loadCatalogIntelligence();});
+intelligenceFilters?.addEventListener("submit",event=>{event.preventDefault();intelligenceOffset=0;loadCatalogIntelligence();});
+intelligenceFilters?.elements.department.addEventListener("change",()=>{intelligenceFilters.elements.type.value="";intelligenceFilters.elements.cut.value="";updateIntelligenceOptions();intelligenceOffset=0;loadCatalogIntelligence();});
+intelligenceFilters?.elements.type.addEventListener("change",()=>{intelligenceFilters.elements.cut.value="";updateIntelligenceOptions();intelligenceOffset=0;loadCatalogIntelligence();});
+intelligenceFilters?.elements.cut.addEventListener("change",()=>{intelligenceOffset=0;loadCatalogIntelligence();});
+document.querySelector("#catalogMaintenanceRefresh")?.addEventListener("click",async()=>{
+  const output=document.querySelector("#catalogMaintenanceOutput");output.textContent="Loading oldest observations…";
+  try{const data=await fetchJson("/api/admin/catalog-intelligence/price-maintenance"+adminQuery());output.innerHTML='<p class="field-help">'+escapeHtml(data.note)+'</p>'+data.rows.map(row=>'<article class="inbox-card"><div class="inbox-card-main"><strong>'+escapeHtml(row.item_name)+' · '+escapeHtml(row.store_name)+'</strong><span>'+escapeHtml([row.price,row.unit,Number.isFinite(row.age_days)?row.age_days+" days old":"Unknown age"].join(" · "))+'</span></div><div class="card-actions"><button type="button" class="secondary-button" data-maintenance-price="'+Number(row.id)+'">Review price</button>'+(/^https?:\/\//i.test(row.source_url||"")?'<a class="quiet-button" href="'+escapeHtml(row.source_url)+'" target="_blank" rel="noopener noreferrer">Open source</a>':"")+'</div></article>').join("");output.querySelectorAll("[data-maintenance-price]").forEach(node=>node.onclick=()=>openAdminTab("pricesTab",{reportId:node.dataset.maintenancePrice,updateHistory:true}));}catch(error){output.textContent=error.message;}
+});
+
+
 async function loadDuplicateProductCandidates() {
   if (!duplicateProductList) return;
   try {
