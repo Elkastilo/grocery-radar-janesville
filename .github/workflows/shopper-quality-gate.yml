@@ -49,3 +49,24 @@ jobs:
           name: shopper-audit-screenshots
           path: audit-screenshots/
           if-no-files-found: ignore
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Inspect production and development advisories separately
+        run: |
+          mkdir -p dependency-audit
+          npm audit --omit=dev --json > dependency-audit/server-production.json || true
+          npm audit --json > dependency-audit/server-all.json || true
+          npm --prefix client audit --omit=dev --json > dependency-audit/client-production.json || true
+          npm --prefix client audit --json > dependency-audit/client-all.json || true
+          node -e 'for(const file of require("fs").readdirSync("dependency-audit")){const a=JSON.parse(require("fs").readFileSync("dependency-audit/"+file));console.log(file,JSON.stringify(a.metadata?.vulnerabilities||a.error));for(const [name,v] of Object.entries(a.vulnerabilities||{}))console.log(name,v.severity,JSON.stringify(v.via),JSON.stringify(v.fixAvailable));}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit
+          path: dependency-audit/
