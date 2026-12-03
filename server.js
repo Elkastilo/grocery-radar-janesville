@@ -1962,6 +1962,7 @@ function formatPublicProduct(row) {
   const product = formatProduct(row);
 
   delete product.canonical_name;
+  if(product.product_attributes)delete product.product_attributes.verified_identity;
   delete product.common_aliases;
   delete product.admin_safety_note;
   delete product.admin_note;
@@ -9448,7 +9449,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   {
     const [productRows, reportRows] = await Promise.all([
       all(`SELECT products.id, products.display_name, products.category, products.preferred_brand AS brand, products.default_size_text AS size_text, products.product_attributes_json FROM products WHERE ${productFilters.join(" AND ")}`, productParams),
-      all(`SELECT pr.id, pr.product_id, pr.item_name, pr.category, pr.price, pr.unit, pr.comparison_price, pr.comparison_unit, pr.unit_price, pr.status, pr.dispute_count, pr.proof_type, pr.price_type, pr.valid_from_date, pr.valid_through_date, pr.source_date, pr.observed_at, pr.source_checked_at, pr.submitted_at, products.display_name, COALESCE(NULLIF(products.preferred_brand,''),pr.brand) AS brand, COALESCE(NULLIF(pr.size_text,''),products.default_size_text) AS size_text, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
+      all(`SELECT pr.id, pr.product_id, pr.item_name, pr.category, pr.price, pr.unit, pr.comparison_price, pr.comparison_unit, pr.unit_price, pr.status, pr.dispute_count, pr.proof_type, pr.price_type, pr.valid_from_date, pr.valid_through_date, pr.source_date, pr.source_checked_at, pr.submitted_at, products.display_name, COALESCE(NULLIF(products.preferred_brand,''),pr.brand) AS brand, COALESCE(NULLIF(pr.size_text,''),products.default_size_text) AS size_text, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
     ]);
     const collect = (rows,isReport=false) => rows.filter(row => {
       const facets = publicCatalogFacets(row, row.display_name || row.item_name);
@@ -20266,6 +20267,69 @@ app.get("/api/admin/catalog-intelligence/price-maintenance",requireAdminAccess,r
   response.json({rows:rows.map(row=>({...row,age_days:Math.max(0,Math.floor((Date.now()-Date.parse(row.source_date||row.submitted_at))/86400000))})),note:"Oldest latest observations first. Verify source location and price before updating."});
 }));
 
+// Monitoring is disabled unless the operator lists authorized retailer hosts.
+const authorizedMonitorHosts=new Set(String(process.env.CATALOG_MONITOR_ALLOWED_HOSTS||"").split(",").map(host=>host.trim().toLowerCase()).filter(host=>/^[a-z0-9.-]+$/.test(host)));
+function monitorSourceAllowed(value){
+  try{const url=validateRemoteUrl(value);const resolution=resolveAdapter(url.toString());return authorizedMonitorHosts.has(url.hostname.toLowerCase())&&resolution.retailer&&resolution.page_type==="product";}catch{return false;}
+}
+let monitorRunning=false;
+async function runDueCatalogMonitor(){
+  if(monitorRunning||!authorizedMonitorHosts.size)return;
+  monitorRunning=true;
+  try{
+    const job=await get(`SELECT m.*,p.display_name,p.preferred_brand,p.default_size_text,p.upc,s.name AS store_name FROM catalog_price_monitors m
+      JOIN products p ON p.id=m.product_id AND p.status='active' JOIN stores s ON s.id=m.store_id AND s.active=1
+      WHERE m.enabled=1 AND m.next_check_at<=? ORDER BY m.next_check_at,id LIMIT 1`,[new Date().toISOString()]);
+    if(!job)return;
+    const now=new Date().toISOString(),next=new Date(Date.now()+24*3600000).toISOString();
+    let status="source_unavailable",observed=null,reference=null,evidence={};
+    try{
+      if(!monitorSourceAllowed(job.source_url))throw new Error("Source not authorized or unsupported.");
+      // No redirects, cookies, credentials, or attempts to bypass retailer restrictions.
+      const fetched=await safeRemoteFetch(job.source_url,{totalTimeoutMs:8000,maxRedirects:0});
+      if(!monitorSourceAllowed(fetched.url))throw new Error("Returned source is not authorized.");
+      const analysis=analyzePage(fetched.body,fetched.url,[{id:job.store_id,name:job.store_name,city:"Janesville",state:"WI"}],{maxProducts:10});
+      if(analysis.url_type!=="product")throw new Error("Source no longer returns a product.");
+      const fields=analysis.extraction.fields;
+      const candidates=findDuplicateCandidates(fields,[{id:job.product_id,display_name:job.display_name,preferred_brand:job.preferred_brand,default_size_text:job.default_size_text,upc:job.upc}],[],job.store_id);
+      const cleanMatch=v=>String(v||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+      const exactSize=Boolean(fields.raw_size_text&&job.default_size_text&&cleanMatch(fields.raw_size_text)===cleanMatch(job.default_size_text));
+      if(!candidates.length||!exactSize)throw new Error("Exact product/package identity could not be confirmed.");
+      observed=parsePrice(fields.price);
+      if(observed===null||fields.price_conflict)throw new Error("No unambiguous price was returned.");
+      const previous=await get(`SELECT price,unit,price_type,size_text FROM price_reports WHERE product_id=? AND store_id=? AND status='approved' AND source_url=? ORDER BY COALESCE(NULLIF(source_date,''),submitted_at) DESC,id DESC LIMIT 1`,[job.product_id,job.store_id,job.source_url]);
+      if(previous&&["each","package"].includes(previous.unit)&&(!previous.price_type||previous.price_type==="regular")&&cleanMatch(previous.size_text)===cleanMatch(fields.raw_size_text))reference=Number(previous.price);
+      status=reference===null?"needs_review":Math.abs(observed-reference)>0.005?"possible_change":"same_listed_price";
+      evidence={name:cleanText(fields.name,200),size:cleanText(fields.raw_size_text,100),source_url:fetched.url,location_verified:false,warning:"Online listing only. Staff must confirm Janesville location, promotion terms and price basis."};
+    }catch(error){status="source_unavailable";evidence={warning:cleanText(error.message,220)};}
+    await run("UPDATE catalog_price_monitors SET last_checked_at=?,next_check_at=?,status=?,observed_price=?,reference_price=?,evidence_json=?,updated_at=? WHERE id=?",[now,next,status,observed,reference,JSON.stringify(evidence),now,job.id]);
+  }finally{monitorRunning=false;}
+}
+app.get("/api/admin/catalog-intelligence/monitors",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const monitors=await all(`SELECT m.*,p.display_name,s.name AS store_name FROM catalog_price_monitors m JOIN products p ON p.id=m.product_id JOIN stores s ON s.id=m.store_id ORDER BY m.enabled DESC,m.next_check_at LIMIT 100`);
+  response.json({enabled:authorizedMonitorHosts.size>0,authorized_hosts:[...authorizedMonitorHosts],monitors});
+}));
+app.post("/api/admin/catalog-intelligence/monitors",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const reportId=Number(request.body.report_id);
+  if(request.body.confirm_authorized_source!==true||!Number.isSafeInteger(reportId))return response.status(400).json({error:"Confirm permission to monitor the exact retailer source."});
+  const report=await get("SELECT id,product_id,store_id,source_url FROM price_reports WHERE id=? AND status='approved'",[reportId]);
+  if(!report?.product_id||!monitorSourceAllowed(report.source_url))return response.status(409).json({error:"Monitoring is disabled for this source. Configure authorized retailer hosts and use an exact product page."});
+  const count=await get("SELECT COUNT(*) AS count FROM catalog_price_monitors WHERE enabled=1");
+  const existing=await get("SELECT id,enabled FROM catalog_price_monitors WHERE product_id=? AND store_id=? AND source_url=?",[report.product_id,report.store_id,report.source_url]);
+  if(!existing?.enabled&&count.count>=100)return response.status(409).json({error:"The 100-source monitoring limit is reached."});
+  const now=new Date().toISOString();
+  await run(`INSERT INTO catalog_price_monitors(product_id,store_id,source_url,next_check_at,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(product_id,store_id,source_url) DO UPDATE SET enabled=1,updated_at=excluded.updated_at`,[report.product_id,report.store_id,report.source_url,now,request.adminUser.id,now,now]);
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_MONITOR_ENABLE",affectedType:"price_report",affectedId:reportId,metadata:{source:auditSafeSourceUrl(report.source_url)}});
+  response.json({message:"Source added to the authorized monitoring queue. Results require staff review."});
+}));
+app.delete("/api/admin/catalog-intelligence/monitors/:id",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const id=Number(request.params.id);
+  const result=await run("UPDATE catalog_price_monitors SET enabled=0,updated_at=? WHERE id=?",[new Date().toISOString(),id]);
+  if(!result.changes)return response.status(404).json({error:"Monitor not found."});
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_MONITOR_DISABLE",affectedType:"catalog_monitor",affectedId:id,metadata:{}});
+  response.json({message:"Source monitoring stopped."});
+}));
+
 async function catalogDuplicateCandidates() {
   return all("WITH identities AS (" +
     " SELECT id AS product_id, 'name_size' AS kind, lower(trim(canonical_name)) || '|' || lower(trim(COALESCE(preferred_brand,''))) || '|' || lower(replace(trim(default_size_text),' ','')) AS identity FROM products WHERE status='active' AND trim(COALESCE(canonical_name,''))!='' AND trim(COALESCE(default_size_text,''))!=''" +
@@ -20546,6 +20610,7 @@ Promise.resolve()
       console.log(`Network testing: open http://YOUR-MAC-IP:${PORT} on your phone`);
       const importerImageCleanupTimer = setInterval(() => cleanupOrphanedProductImportImages().catch((error) => console.warn("Product importer image cleanup failed:", cleanText(error.message, 200))), 6 * 60 * 60 * 1000);
       importerImageCleanupTimer.unref();
+      if(authorizedMonitorHosts.size&&process.env.NODE_ENV!=="test"){const monitorTimer=setInterval(()=>runDueCatalogMonitor().catch(error=>console.warn("Catalog monitor:",cleanText(error.message,150))),15*60*1000);monitorTimer.unref();}
     });
   })
   .catch((error) => {
