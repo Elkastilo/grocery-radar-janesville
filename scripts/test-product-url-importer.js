@@ -1,3 +1,4 @@
+require("./test-authorized-retailer-catalog");
 require("./test-master-catalog-audit");
 require("./test-savings-price-basis");
 const assert = require("assert");
