@@ -612,6 +612,36 @@ async function initDb() {
     updated_at TEXT NOT NULL,
     UNIQUE(department,phrase)
   )`);
+  await run(`CREATE TABLE IF NOT EXISTS catalog_category_aliases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    department TEXT NOT NULL,
+    animal TEXT NOT NULL DEFAULT '',
+    from_type TEXT NOT NULL,
+    from_cut TEXT NOT NULL DEFAULT '',
+    to_type TEXT NOT NULL,
+    to_cut TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(department,animal,from_type,from_cut)
+  )`);
+  await run(`CREATE TABLE IF NOT EXISTS catalog_price_monitors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    source_url TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    next_check_at TEXT NOT NULL,
+    last_checked_at TEXT,
+    status TEXT NOT NULL DEFAULT 'scheduled',
+    observed_price REAL,
+    reference_price REAL,
+    evidence_json TEXT NOT NULL DEFAULT '{}',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(product_id,store_id,source_url)
+  )`);
+  await run("CREATE INDEX IF NOT EXISTS idx_catalog_price_monitors_due ON catalog_price_monitors(enabled,next_check_at)");
   await run("CREATE INDEX IF NOT EXISTS idx_quality_reviews_product_store_date ON quality_reviews(product_id, store_id, review_date DESC)");
   await run("CREATE INDEX IF NOT EXISTS idx_price_provenance_report ON price_provenance_events(price_report_id, created_at)");
 
@@ -1902,6 +1932,15 @@ async function initDb() {
      JSON.stringify(["Guest reviews are not receipt-verified. Review removal keys are saved in your browser; clearing site data may remove your access.","Some unusual product names still need manual categorization. Product claims are not guarantees about allergens or nutrition."]),
      JSON.stringify(["Expand retailer coverage and improve classification accuracy as more products are added."]),"2026-12-03",now,now,now,"December 3, 2026 Update"]);
 
+  await run(`INSERT INTO homepage_patch_notes(version_label,title,summary,added_json,changed_json,fixed_json,known_issues_json,next_focus_json,release_date,status,published_at,created_at,updated_at)
+    SELECT ?,?,?,?,?,?,?,?,?,'published',?,?,? WHERE NOT EXISTS(SELECT 1 FROM homepage_patch_notes WHERE version_label=?)`,
+    ["December 3, 2026 Product Intelligence","More useful product details and price filters",
+    "The catalog now distinguishes suggested product classifications from staff-reviewed product-label evidence. New shopping filters help narrow comparable prices and their freshness.",
+    JSON.stringify(["Product detail pages show available storage, package, barcode, and label evidence with its source and review date.","Shop by comparable price per ounce or pound and price freshness. Filters use existing approved observations, not guessed conversions.","Staff can record ingredients, declared allergens and explicit label claims from exact-package evidence."]),
+    JSON.stringify(["Category corrections can apply to entire groups and future imports; staff can move selected products to a different department.","A bounded, opt-in price-monitoring queue can check authorized retailer sources for possible changes for staff review."]),
+    JSON.stringify(["Dietary label claims are distinguished from verified label evidence; unknown ingredients are not treated as allergen-free."]),
+    JSON.stringify(["Verified labels may still change. Always check the current package; no filter guarantees allergy safety.","Monitoring requires authorized sources and configuration. New observations never publish automatically."]),
+    JSON.stringify(["Expand staff-reviewed product evidence and authorized retailer source coverage."]),"2026-12-03T18:00:00.000Z",now,now,now,"December 3, 2026 Product Intelligence"]);
   // Public, customer-facing release note. Insert once and preserve later admin edits.
   await run(
     `INSERT INTO homepage_patch_notes (
