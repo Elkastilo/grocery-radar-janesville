@@ -18363,13 +18363,14 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
         const duplicateCandidates = matchDuplicates(item.fields, analysis.retailer.store_id);
         const reviewed=reviewedCatalogIdentity(item.fields,duplicateCandidates,reviewedById);
         let classified=applyCatalogRules(item.fields,classificationRules);
-        let reviewReason="";
+        let reviewReason=classified.classification_review_reason||"";
         if(reviewed){
           if(classified.catalog_category!==reviewed.department&&analysis.adapter==="aldi"&&isAldiFrozenCollection(analysis.source_url)){
             reviewReason="Saved classification conflicts with the frozen collection. Verify the package and storage.";
           }else{
             classified={...classified,catalog_category:reviewed.department,catalog_facets:reviewed.facets,meat_classification:reviewed.department==="meat"?reviewed.facets:null,classification_source:"reviewed_exact_identity"};
             classified.intelligence=productIntelligence({...classified,category:reviewed.department},reviewed.facets);
+            reviewReason="";
           }
         }
         if(!classified.catalog_facets?.type||classified.catalog_category==="other")reviewReason=reviewReason||"Unrecognized product type; review the retailer evidence.";
