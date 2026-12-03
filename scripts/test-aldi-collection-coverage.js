@@ -136,7 +136,7 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  ["Heart to Tail 3-Tier Pet Food Puzzle","Pet Toys & Enrichment","Puzzle Feeders"],
  ["Heart To Tail Pet Food Storage, Bone","Feeding & Watering","Food Storage"],
  ["Heart To Tail Grilled Chicken Flavor Dog Food in Savory Juices","Dog Food","Wet Food"],
- ["Heart To Tail No Artificial Flavors Beef Entrée Cat Food","Cat Food","Wet Food"],
+ ["Heart To Tail No Artificial Flavors Beef Entrée Cat Food","Cat Food",""],
  ["Pure Being Beef & Cheddar Chewy Dog Treats","Dog Treats","Soft & Chewy Treats"],
  ["Pure Being Made with Real Chicken Puree Cat Lickable Treats","Cat Treats","Lickable Treats"],
  ["Pure Being Premium Chicken Jerky Dog Treats","Dog Treats","Jerky Treats"],
