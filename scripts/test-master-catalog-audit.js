@@ -45,3 +45,13 @@ assert.ok(audit.findings.some(x=>x.report_id===4&&x.kind==="package"));
 assert.ok(audit.findings.some(x=>x.report_id===5&&x.kind==="source"&&x.source_url===""));
 assert.equal(Object.values(audit.counts).reduce((a,b)=>a+b,0),audit.total);
 console.log("Master catalog audit: read-only classification, pricing, identity, source and package fixtures passed.");
+
+const dairyRows=[
+  {id:101,display_name:"Friendly Farms Cotton Candy & Melonberry Moo Tubes Lowfat Yogurt - 8 Pack",category:"snacks",facets:{type:"Candy & Chocolate"},default_size_text:"8 ct"},
+  {id:102,display_name:"Happy Farms Shredded Colby Jack Cheese",category:"dairy",facets:{type:"Cheese"},default_size_text:"12 oz"},
+  {id:103,display_name:"Happy Farms Mozzarella Cheese Block",category:"dairy",facets:{type:"Cheese Blocks",cut:"Mozzarella"},default_size_text:"8 oz"}
+];
+const dairyAudit=buildMasterAudit(dairyRows,[]).findings.filter(f=>f.kind==="classification");
+assert.ok(dairyAudit.some(f=>f.product_id===101&&f.reason.includes("Yogurt Tubes")));
+assert.ok(dairyAudit.some(f=>f.product_id===102&&f.reason.includes("Shredded Cheese")));
+assert.ok(!dairyAudit.some(f=>f.product_id===103));

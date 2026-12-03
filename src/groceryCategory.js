@@ -84,9 +84,31 @@ function eggProductIdentity(fields={}) {
   return null;
 }
 
+// The sold product and its physical form outrank flavor and ingredient words.
+function dairyProductIdentity(fields={}) {
+  const name=String(fields.name||"").normalize("NFKC").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
+  const result=(type,cut="")=>({department:"dairy",facets:{animal:"",type,cut}});
+  if(!name||/\b(?:frozen|ice cream|freeze dried|shelf stable|powdered|dog|cat|baby formula|flavou?ring|extract|syrup|seasoning|dressing|sauce|soup|pizza|sandwich(?:es)?|crackers?|chips|puffs?|pretzels?|popcorn|breaded|pasta|noodles?|cheesecake|cookies?|cakes?|baking mix|protein bars?|granola bars?|yogurt covered|yogurt coated|yogurt bites?|yogurt melts?)\b/.test(name))return null;
+  if(/\b(?:whipped dairy topping|whipped cream(?!\s+cheese)|whipped topping)\b/.test(name))return result("Whipped Cream & Toppings",/\bwhipped dairy topping\b/.test(name)?"Dairy Topping":/\bwhipped cream\b/.test(name)?"Whipped Cream":"Whipped Topping");
+  if(/\b(?:yogurt|yoghurt|kefir)\b/.test(name)){
+    if(/\b(?:yogurt|yoghurt)\s+(?:flavou?red|flavour|flavor|dip|spread|candy|chocolate|snacks?)\b/.test(name))return null;
+    return result("Yogurt",/\b(?:moo tubes|yogurt tubes?|yoghurt tubes?)\b/.test(name)?"Yogurt Tubes":/\bgreek\b/.test(name)?"Greek Yogurt":/\bkefir\b/.test(name)?"Kefir":/\b(?:drinkable|yogurt drinks?)\b/.test(name)?"Drinkable Yogurt":/\bskyr\b/.test(name)?"Skyr":/\b(?:lowfat|low fat)\b/.test(name)?"Low-Fat Yogurt":/\b(?:nonfat|non fat|fat free)\b/.test(name)?"Nonfat Yogurt":"");
+  }
+  if(!/\b(?:cheese|cheddar|mozzarella|parmesan|gouda|swiss|feta|ricotta|provolone|brie|colby|monterey jack|havarti|asiago|gruyere|pepper jack|manchego)\b/.test(name)||/\b(?:cheese flavou?red|cheese dip|cheese snack mix|rice snacks?|rice cakes?|rice crisps?|snack mix|trail mix|mac and cheese|mac & cheese)\b/.test(name))return null;
+  const varieties=[["Colby Jack",/\bcolby jack\b/],["Monterey Jack",/\bmonterey jack\b/],["Pepper Jack",/\bpepper jack\b/],["Goat Cheese",/\bgoat cheese\b/],["Mozzarella",/\bmozzarella\b/],["Cheddar",/\bcheddar\b/],["Parmesan",/\bparmesan\b/],["Swiss",/\bswiss\b/],["Havarti",/\bhavarti\b/],["Gouda",/\bgouda\b/],["Feta",/\bfeta\b/],["Provolone",/\bprovolone\b/],["Brie",/\bbrie\b/],["Ricotta",/\bricotta\b/],["American",/\bamerican\b/],["Asiago",/\basiago\b/],["Colby",/\bcolby\b/],["Gruyere",/\bgruyere\b/],["Manchego",/\bmanchego\b/]];
+  const variety=varieties.find(([,p])=>p.test(name))?.[0]||"";
+  if(/\bcream cheese\b/.test(name))return result("Cream Cheese",/\bwhipped\b/.test(name)?"Whipped":/\bspread\b/.test(name)?"Spread":/\bblock\b/.test(name)?"Block":"");
+  if(/\bcottage cheese\b/.test(name))return result("Cottage Cheese",/\b(?:lowfat|low fat)\b/.test(name)?"Low-Fat":"");
+  const forms=[["Shredded Cheese",/\b(?:shredded|shreds|shred)\b/],["Grated Cheese",/\bgrated\b/],["Sliced Cheese",/\b(?:sliced|slices)\b/],["Cheese Cubes",/\b(?:cubed|cubes)\b/],["Cheese Blocks",/\b(?:block|blocks)\b/],["Cheese Logs",/\blogs?\b/],["Cheese Crumbles",/\b(?:crumbles|crumbled)\b/],["String Cheese",/\b(?:string cheese|cheese strings)\b/],["Cheese Sticks",/\bcheese sticks?\b/],["Cheese Wedges",/\bwedges?\b/],["Cheese Wheels",/\bwheels?\b/],["Cheese Curds",/\bcurds?\b/]];
+  const form=forms.find(([,p])=>p.test(name))?.[0];
+  if(form)return result(form,variety);
+  if(/\b(?:spreadable cheese|cheese spread)\b/.test(name))return result("Cheese","Spreadable Cheese");
+  return result("Cheese",variety);
+}
+
 function inferGroceryCategory(value) {
   const name = String(value || "").normalize("NFKC").toLowerCase().replace(/[’']/g, "").replace(/[-–—]/g, " ");
-  const eggIdentity = eggProductIdentity({name});
+  const eggIdentity = dairyProductIdentity({name}) || eggProductIdentity({name});
   if (eggIdentity) return eggIdentity.department;
   // Recognize the sold product rather than an ingredient or flavor.
   if (/\b(?:dog|cat|puppy|kitten)\s+(?:food|treats?|litter|kibble|biscuits?)\b|\bcat litter\b/.test(name)) return "pet";
@@ -116,4 +138,4 @@ function inferIntakeCategory(name) {
   return "other";
 }
 
-module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity };
+module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity, dairyProductIdentity };
