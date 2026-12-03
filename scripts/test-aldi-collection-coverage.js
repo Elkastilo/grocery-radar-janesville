@@ -136,6 +136,30 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(chips.catalog_category,"snacks");assert.equal(chips.catalog_facets.type,"Chips");assert.ok(chips.classification_review_reason);
  const unknownClass=catalogClassification({name:"Unfamiliar Item Z",department:"Snacks"},"aldi");
  assert.ok(unknownClass.classification_review_reason);
+ const {identifyForm,descriptionForm,validateProductForm}=require("../src/productFormValidation");
+ const formCases=[
+ ["Vanilla Scented Candle","household"],["Chocolate Protein Shake","drinks"],["Peanut Butter Cookies","snacks"],["Blueberry Pancake Mix","pantry"],["Pumpkin Spice Coffee","drinks"],["Beef Flavored Dog Treats","pet"],["Chicken Noodle Soup","pantry"],["Peelable Gummy Cubes","snacks"]
+ ];
+ for(const [name,expected] of formCases){
+   assert.equal(identifyForm(name)?.department,expected,name);
+   for(const prefix of ["Example Brand","Limited Edition","Family Size","Premium"]){
+     const title=prefix+" "+name+" 6 oz";
+     assert.equal(identifyForm(title)?.department,expected,title);
+   }
+ }
+ assert.equal(descriptionForm("Ingredients include gummy bears"),null);
+ assert.equal(descriptionForm("Serve with peanut butter cookies"),null);
+ assert.equal(descriptionForm("These are peelable gummy cubes. Enjoy!").department,"snacks");
+ assert.ok(validateProductForm({name:"Vanilla Scented Candle"},"dairy",{type:"Cream"}).reason);
+ const unknownCandy=catalogClassification({name:"Mystery Gift Box",retailer_description:"These are peelable gummy cubes.",department:"Snacks"},"aldi");
+ assert.equal(unknownCandy.catalog_category,"snacks");assert.equal(unknownCandy.catalog_facets.type,"Candy & Chocolate");
+ const {mergeCategoryProductDetails,detailIdentityMatches}=require("../src/categoryImporter");
+ const listing={fields:{name:"Mystery Gift Box",price:3.29,product_url:"https://www.aldi.us/store/aldi/products/123-mystery-gift-box",catalog_category:"snacks",catalog_facets:null,classification_review_reason:"Unrecognized"},confidence:{name:"high",price:"high"},warnings:[]};
+ const detail={fields:{name:"Mystery Gift Box",price:4.99,retailer_description:"These are peelable gummy cubes."},confidence:{name:"high",price:"medium",retailer_description:"high"}};
+ const enriched=mergeCategoryProductDetails(listing,detail);
+ assert.equal(enriched.fields.price,3.29);assert.equal(enriched.fields.catalog_facets.type,"Candy & Chocolate");
+ assert.equal(detailIdentityMatches(listing.fields,{...detail.fields,name:"Another Product"}),false);
+ assert.equal(mergeCategoryProductDetails(listing,{...detail,fields:{...detail.fields,name:"Another Product"}}).fields.retailer_description,undefined);
  const frozenUrl="https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all";
  const examples=[
  ["Appetitos Mozzarella Cheese Sticks","Dairy","Appetizers & Snacks","Mozzarella Sticks"],
