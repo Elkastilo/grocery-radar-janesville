@@ -42,6 +42,22 @@ function needsCriticalProductDetails(product = {}) {
   return !clean(fields.name, 120) || parsePrice(fields.price) === null;
 }
 
+// A usable price is not evidence that the item has been understood.
+function needsClassificationDetails(product={}) {
+  const f=product.fields||{};
+  return Boolean(f.classification_review_reason||!f.catalog_facets?.type||f.catalog_category==="other");
+}
+function detailIdentityMatches(listing={},detail={}) {
+  const norm=v=>String(v||"").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
+  const a=norm(listing.name),b=norm(detail.name);
+  if(!a||!b||a!==b)return false;
+  if(listing.sku&&detail.sku&&norm(listing.sku)!==norm(detail.sku))return false;
+  if(listing.gtin&&detail.gtin&&norm(listing.gtin)!==norm(detail.gtin))return false;
+  if(listing.brand&&detail.brand&&norm(listing.brand)!==norm(detail.brand))return false;
+  if(listing.raw_size_text&&detail.raw_size_text&&norm(listing.raw_size_text)!==norm(detail.raw_size_text))return false;
+  return true;
+}
+
 function sourceForField(product, field, fallback = "category_listing") {
   return product.field_origins?.[field] || product.field_methods?.[field] || fallback;
 }
@@ -86,6 +102,14 @@ function mergeCategoryProductDetails(categoryProduct = {}, detail = {}) {
   }
   for (const field of ["brand", "sku", "gtin", "availability"]) replaceField(field, (value) => Boolean(clean(value, 120)));
   replaceField("image_url", (value) => validHttpsSource(value));
+  if(detailIdentityMatches(categoryProduct.fields,detailFields)){
+    for(const field of ["retailer_description","department","category","subcategory","product_type"])replaceField(field,value=>Boolean(clean(value,500)));
+    // Re-run the same classifier after evidence changes, including the source collection.
+    if(categoryProduct.fields?.catalog_category){
+      const adapter=resolveAdapter(merged.fields.product_url||detail.source_url||"").adapter;
+      merged.fields=catalogClassification(merged.fields,adapter);
+    }
+  }
 
   const detailPackage = normalizePackage(detailFields.raw_size_text);
   const currentPackage = normalizePackage(merged.fields.raw_size_text);
@@ -118,7 +142,9 @@ async function enrichCategoryAnalysis(analysis, options = {}) {
   if (!analysis || analysis.url_type !== "category" || typeof fetchProductPage !== "function") return analysis;
   const maxRequests = Math.max(0, Math.min(Number(options.maxRequests) || CATEGORY_ENRICHMENT_MAX_REQUESTS, CATEGORY_ENRICHMENT_MAX_REQUESTS));
   const concurrency = Math.max(1, Math.min(Number(options.concurrency) || CATEGORY_ENRICHMENT_CONCURRENCY, CATEGORY_ENRICHMENT_CONCURRENCY));
-  const targets = analysis.products.filter((product) => needsCriticalProductDetails(product) && validHttpsSource(product.fields?.product_url));
+  const critical=analysis.products.filter(product=>needsCriticalProductDetails(product)&&validHttpsSource(product.fields?.product_url));
+  const classification=options.enrichClassification===true?analysis.products.filter(product=>!needsCriticalProductDetails(product)&&needsClassificationDetails(product)&&validHttpsSource(product.fields?.product_url)):[];
+  const targets=[...critical,...classification];
   const attempted = targets.slice(0, maxRequests);
   const targetIndexes = new Map(attempted.map((product) => [product, analysis.products.indexOf(product)]));
   let cursor = 0;
@@ -133,11 +159,12 @@ async function enrichCategoryAnalysis(analysis, options = {}) {
         const detail = extractProduct(fetched.body, fetched.url || product.fields.product_url, options.stores || []);
         const merged = mergeCategoryProductDetails(product, detail);
         analysis.products[index] = merged;
-        if (!needsCriticalProductDetails(merged)) updated += 1;
+        const classificationOnly=!needsCriticalProductDetails(product)&&needsClassificationDetails(product);
+        if (!needsCriticalProductDetails(merged)&&(!classificationOnly||!needsClassificationDetails(merged))) updated += 1;
         else {
           failed += 1;
           merged.enrichment = { status: "incomplete", source_url: product.fields.product_url };
-          if (!merged.warnings.some((warning) => /additional product details/i.test(warning))) merged.warnings.push("Additional product details did not contain a valid current price.");
+          if (!merged.warnings.some((warning) => /additional product details/i.test(warning))) merged.warnings.push(classificationOnly?"Additional product details did not resolve the classification.":"Additional product details did not contain a valid current price.");
         }
       } catch (error) {
         failed += 1;
@@ -378,4 +405,4 @@ function analyzePage(html, pageUrl, stores = [], options = {}) {
   return category.products.length > 1 ? category : { url_type: "unsupported", source_url: pageUrl, warnings: [...(category.warnings || []), "The page was not recognized as an individual product or product listing."] };
 }
 
-module.exports = { MAX_CATEGORY_PRODUCTS, CATEGORY_PRODUCT_CHOICES, CATEGORY_PARSE_TIMEOUT_MS, CATEGORY_ENRICHMENT_MAX_REQUESTS, CATEGORY_ENRICHMENT_CONCURRENCY, CategoryImportError, categoryUrlHint, productImportReadiness, needsCriticalProductDetails, mergeCategoryProductDetails, enrichCategoryAnalysis, extractCategory, analyzePage, mergeWalmartStoreAnalysis, specificRetailerDepartments, catalogClassification };
+module.exports = { MAX_CATEGORY_PRODUCTS, CATEGORY_PRODUCT_CHOICES, CATEGORY_PARSE_TIMEOUT_MS, CATEGORY_ENRICHMENT_MAX_REQUESTS, CATEGORY_ENRICHMENT_CONCURRENCY, CategoryImportError, categoryUrlHint, productImportReadiness, needsCriticalProductDetails, mergeCategoryProductDetails, enrichCategoryAnalysis, extractCategory, analyzePage, mergeWalmartStoreAnalysis, specificRetailerDepartments, catalogClassification, needsClassificationDetails, detailIdentityMatches };
