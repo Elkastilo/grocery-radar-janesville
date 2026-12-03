@@ -7605,3 +7605,23 @@ body[data-public-tab="browse"] .home-filter-details {
     justify-content: flex-start;
   }
 }
+
+/* Catalog intelligence workspace: matching market design system. */
+.admin-body .gr-admin-hero{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:clamp(18px,3vw,36px);border-radius:22px;background:radial-gradient(ellipse at 100% 0%,#a5dba7 0%,transparent 60%),linear-gradient(110deg,#eaf7ec,#f5faf5);border:1px solid #d6e9d8;margin-bottom:16px;color:#183d2b}
+.gr-admin-hero h2{font-size:clamp(1.55rem,3vw,2.55rem);line-height:1.08;letter-spacing:-.04em;margin:7px 0}
+.gr-admin-hero span{color:#226d42;font-size:.72rem;font-weight:800;letter-spacing:.12em}
+.gr-admin-hero p{color:#4b6655;line-height:1.5;margin:0}
+.gr-admin-workspaces,.gr-admin-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0 18px}
+.gr-admin-workspaces a,.gr-admin-metrics article{display:flex;flex-direction:column;gap:6px;min-width:0;padding:15px;border:1px solid #dfeae1;border-radius:15px;background:white;box-shadow:0 3px 12px #123a1b09;color:#193f2b;text-decoration:none}
+.gr-admin-workspaces a:hover{background:#ecf7ed;border-color:#a8d5b0}
+.gr-admin-workspaces small,.gr-admin-metrics span{font-size:.76rem;color:#567061}
+.gr-admin-metrics strong{font-size:1.65rem;letter-spacing:-.04em;color:#176a3c}
+.gr-admin-metrics:empty{display:none}
+#catalogHealthPanel,#catalogIntelligencePanel,#guestReviewPanel,#attentionDuplicateProducts{scroll-margin-top:100px;border-radius:18px;border-color:#dfeae1}
+#catalogIntelligenceOutput .inbox-card{border-radius:12px;background:#fbfdfb;border:1px solid #e2ebe3}
+#catalogIntelligenceOutput details{border:1px solid #dfebe0;background:#f8fcf8}
+#catalogIntelligenceOutput form{margin-block:12px}
+#catalogBulkClassify .inbox-card-main{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;align-items:center}
+#catalogBulkClassify .inbox-card-main span{grid-column:2}
+#catalogLabelEvidence fieldset{border:1px solid #e0e9e1;border-radius:10px;padding:12px}
+@media(max-width:640px){.admin-body .gr-admin-hero{flex-wrap:wrap}.gr-admin-workspaces,.gr-admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
