@@ -231,6 +231,25 @@ function classificationEvidence(fields={},adapter) {
   if(frozenDessertType(fields))return {department:"frozen",source:"frozen_product_identity"};
   const types=specificRetailerDepartments(fields);
   const identity=snackProductIdentity(fields);
+  const title=String(fields.name||"").normalize("NFKC").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ");
+  // Whole sold-product phrases provide a second independent clue, even
+  // when a retailer labels an item by an ingredient or promotion.
+  const titleEvidence=[
+    ["pet",/\b(?:dog|cat|puppy|kitten) (?:food|treats?|litter|kibble)\b/],
+    ["baby",/\b(?:infant formula|baby food|baby wipes|diapers?)\b/],
+    ["household",/\b(?:laundry detergent|dishwasher tablets?|toilet paper|paper towels?|trash bags?)\b/],
+    ["health / personal care",/\b(?:toothpaste|mouthwash|body wash|deodorant|shampoo|sunscreen)\b/],
+    ["frozen",/\b(?:corn dogs?|frozen (?:pizza|meals?|entrees?|fruit|vegetables?|seafood|chicken|waffles?|yogurt)|ice cream sandwiches?)\b/],
+    ["pantry",/\b(?:chicken noodle soup|tomato soup|pasta sauce|spaghetti sauce|canned (?:beans|corn|tuna|tomatoes|vegetables)|(?:cake|brownie|pancake|waffle) mix)\b/],
+    ["snacks",/\b(?:tortilla chips?|potato chips?|cheese puffs?|rice snacks?|fruit snacks?|peanut butter cups?|gummy candy|sandwich cookies?)\b/],
+    ["drinks",/\b(?:orange juice|apple juice|cranberry juice|sparkling water|energy drinks?|sports drinks?)\b/],
+    ["prepared food",/\b(?:rotisserie chicken|hummus|tzatziki|deli salad|prepared salad)\b/]
+  ];
+  const titleTypes=[...new Set(titleEvidence.filter(([,pattern])=>pattern.test(title)).map(([department])=>department))];
+  // Exclude mixes, flavorings and combination titles from automatic title
+  // precedence. Their retailer evidence remains available for review.
+  const titleDepartment=titleTypes.length===1&&!/\b(?:flavou?red|flavou?ring|extract|seasoning|syrup|with a side of|variety assortment)\b/.test(title)?titleTypes[0]:"";
+  if(titleDepartment&&!identity)return {department:titleDepartment,source:"whole_product_phrase",conflict:types.some(t=>t!==titleDepartment)?"Product name and retailer product type disagree.":""};
   if(identity)return {department:identity.department,source:"product_identity",conflict:types.some(t=>t!==identity.department)?"Product identity and retailer product type disagree.":""};
   if(types.length===1)return {department:types[0],source:"retailer_product_type"};
   if(types.length>1)return {department:"",source:"conflicting_retailer_types",conflict:"Retailer product types disagree."};
