@@ -4553,7 +4553,7 @@ function renderCategoryUrlPreview(data) {
     const storeConfirmed = storeSourceConfirmed || locationConfirmed;
     const initialReadiness = product.readiness || {};
     const needsCriticalDetails = positiveImporterPrice(fields.price) === null || !String(fields.name || "").trim();
-    return `<article class="importer-product-row ${selected ? "is-selected" : ""} ${needsCriticalDetails ? "needs-details" : ""}" data-category-product="${index}" data-classification-conflict="${Boolean(fields.classification_review_reason && fields.catalog_facets?.type)}" data-import-key="${escapeHtml(importerRequestKey(index))}" data-has-duplicates="${duplicates.length > 0}" data-retailer-recognized="${category.retailer?.recognized === true}" data-retailer-id="${escapeHtml(category.adapter || category.retailer?.retailer || "")}" data-approval-ready="${initialReadiness.ready === true}" data-store-source-confirmed="${storeConfirmed}">
+    return `<article class="importer-product-row ${selected ? "is-selected" : ""} ${needsCriticalDetails ? "needs-details" : ""}" data-category-product="${index}" data-classification-conflict="${Boolean(fields.classification_review_reason)}" data-import-key="${escapeHtml(importerRequestKey(index))}" data-has-duplicates="${duplicates.length > 0}" data-retailer-recognized="${category.retailer?.recognized === true}" data-retailer-id="${escapeHtml(category.adapter || category.retailer?.retailer || "")}" data-approval-ready="${initialReadiness.ready === true}" data-store-source-confirmed="${storeConfirmed}">
       <div class="importer-product-main">
         <label class="importer-select" aria-label="Include ${escapeHtml(fields.name || `product ${index + 1}`)}"><input type="checkbox" name="selected" ${selected ? "checked" : ""}><span></span></label>
         <div class="importer-thumb" ${fields.image_url ? `data-import-image-frame data-import-image-url="${escapeHtml(fields.image_url)}"` : ""}>${imagePreview ? `<img src="${escapeHtml(imagePreview)}" alt="Sanitized product preview for ${escapeHtml(fields.name || "detected product")}" loading="lazy" decoding="async" data-import-image><span class="importer-image-fallback">Image unavailable</span><button class="importer-image-retry" type="button" data-retry-import-image hidden>Retry</button>` : '<span class="importer-image-fallback is-visible">No image</span>'}</div>
@@ -4574,7 +4574,7 @@ function renderCategoryUrlPreview(data) {
         <div class="importer-edit-heading"><div><strong>Product details</strong><span>Correct extracted values before saving.</span></div><span>${escapeHtml((product.methods_used || []).map(titleCase).join(", ") || "Structured product data")}</span></div>
         <div class="importer-edit-grid">
           ${importerCatalogFields(fields)}
-          <label class="importer-checkbox-field" data-classification-confirm ${fields.classification_review_reason && fields.catalog_facets?.type ? "" : "hidden"}><span><input type="checkbox" name="confirm_classification"> I reviewed the product evidence and confirm this classification</span></label>
+          <label class="importer-checkbox-field" data-classification-confirm><span><input type="checkbox" name="confirm_classification"> I verified this classification against the product evidence (remember for future exact matches)</span></label>
         <div class="importer-source-status"><span data-image-status>${fields.image_url ? "Downloading preview…" : "Image unavailable"}</span><span>${fields.image_url ? "Saved after approval" : "Import continues without it"}</span></div>
         <div class="importer-confidence"><span data-import-status class="badge ${initialReadiness.ready === true ? "status-ready" : "confidence-low"}">${initialReadiness.ready === true ? "Ready" : "Needs Review"}</span>${confidenceBadge(product.overall_confidence)}<span class="importer-field-confidence">Price: ${escapeHtml(titleCase(product.confidence?.price || "unknown"))}</span><span class="relevance-${escapeHtml(relevance)}">${escapeHtml(titleCase(relevance))} relevance</span></div>
           ${importerField("name", "Product name", fields.name, product.confidence?.name, { maxlength: 120 })}
@@ -4656,7 +4656,7 @@ function renderCategoryUrlPreview(data) {
         select.value=department;
         card.dataset.classificationConflict="false";
         const confirm=card.querySelector('[name="confirm_classification"]');if(confirm)confirm.checked=false;
-        const label=card.querySelector("[data-classification-confirm]");if(label)label.hidden=true;
+        const label=card.querySelector("[data-classification-confirm]");if(label)label.hidden=false;
         const warning=card.querySelector("[data-classification-review]");if(warning)warning.hidden=true;
         for(const key of ["animal","type","cut"]){const field=card.querySelector('[name="catalog_'+key+'"]');if(field)field.value=facets[key]||"";}
         const display=card.querySelector('[data-display="catalog-facets"]');if(display)display.textContent=[facets.animal,facets.type,facets.cut].filter(Boolean).join(" · ")||"Classification needs review";
