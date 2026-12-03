@@ -125,6 +125,50 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  // Adapter fixture uses retailer tracking properties; assert the exact taxonomy function independently.
  for(const [name,department,product_type,expected] of taxonomyCases)assert.deepEqual(specificRetailerDepartments({name,department,product_type}),[expected]);
  const {catalogClassification}=require("../src/categoryImporter");
+ const householdCases=[
+ ["Radiance Lemon Scented Disinfectant Wipes - 75 Count","Cleaning Solutions","Disinfectant & Cleaning Wipes"],
+ ["Willow 12 Roll Soft & Strong Bath Tissue - 320 Sheets","Paper Products","Toilet Paper"],
+ ["Power Force Original Dishwashing Liquid Detergent","Dishwashing","Hand Dishwashing Liquid"],
+ ["Boulder Ultra Heavy Duty Leak Proof Paper Bowls","Disposable Tableware","Bowls"],
+ ["Willow Soft 2-Ply White Facial Tissue","Paper Products","Facial Tissues"],
+ ["Boulder Everyday Paper Towels - 2 Rolls","Paper Products","Paper Towels"],
+ ["Tandil Fresh Essentials Liquid Laundry Detergent","Laundry","Liquid Detergent"],
+ ["Tandil Free & Clear Premium Laundry Detergent Pacs, 42 count","Laundry","Detergent Pods"],
+ ["Tandil Fabric Softener","Laundry","Fabric Softener"],
+ ["Dryer Sheets","Laundry","Dryer Sheets"],
+ ["Dishwasher Tablets","Dishwashing","Dishwasher Pods & Tablets"],
+ ["Dishwashing Sponges","Cleaning Tools","Sponges & Scrub Pads"],
+ ["Power Force Scrubbing Pads","Cleaning Tools","Sponges & Scrub Pads"],
+ ["Toilet Bowl Cleaner","Cleaning Solutions","Toilet Bowl Cleaners"],
+ ["Glass Cleaner","Cleaning Solutions","Glass Cleaners"],
+ ["Boulder Tall Kitchen Trash Bags","Trash Bins & Bags","Kitchen Trash Bags"],
+ ["Boulder Reclosable Freezer Bags","Food Storage","Freezer Bags"],
+ ["Boulder Aluminum Foil","Foil, Wrap & Baking Supplies","Aluminum Foil"],
+ ["Parchment Paper","Foil, Wrap & Baking Supplies","Parchment Paper"],
+ ["Plastic Wrap","Foil, Wrap & Baking Supplies","Plastic Wrap"],
+ ["Vanilla Scented Candle","Air Care","Candles"],
+ ["Reed Diffuser","Air Care","Diffusers"],
+ ["Nonstick Frying Pan","Kitchen & Housewares","Cookware"],
+ ["Laundry Basket","Home Organization","Laundry Baskets"],
+ ["AA Batteries","Home Essentials","Batteries"]
+ ];
+ for(const [name,type,cut] of householdCases){
+   const result=catalogClassification({name,collection_context:"rc-all-household-essentials"},"aldi");
+   assert.equal(result.catalog_category,"household",name);
+   assert.deepEqual(result.catalog_facets,{animal:"",type,cut},name);
+ }
+ const householdListing=extractCategory("<title>All Household Essentials</title>","https://www.aldi.us/store/aldi/collections/rc-all-household-essentials",[],50,{aldiCollection:reply(householdCases.map(([name],i)=>({...item(1000+i,name),department:"Household Essentials"})),false)});
+ assert.equal(householdListing.products.length,householdCases.length);
+ for(const [i,[name,type,cut]] of householdCases.entries()){
+   assert.equal(householdListing.products[i].fields.catalog_category,"household",name);
+   assert.deepEqual(householdListing.products[i].fields.catalog_facets,{animal:"",type,cut},name);
+ }
+ const {householdProductIdentity}=require("../src/groceryCategory");
+ for(const name of ["Lemon Sponge Cake","Baby Wipes","Dog Shampoo","Cat Litter with Baking Soda","Frozen Chicken Skillet Meal","Hand Sanitizer","Baking Soda","Peanut Butter Cookies"])assert.equal(householdProductIdentity({name}),null,name);
+ assert.equal(catalogClassification({name:"Heart To Tail Cat Litter with Baking Soda"},"aldi").catalog_category,"pet");
+ assert.equal(catalogClassification({name:"Baby Wipes"},"aldi").catalog_category,"baby");
+ assert.equal(catalogClassification({name:"Bake Shop Pecan Pie"},"aldi").catalog_category,"bakery");
+
  const bakeryCases=[
  ["Livegfree Gluten Free Cranberry Glazed Donuts - 6 Count","Donuts","Glazed Donuts"],
  ["Livegfree Gluten Free Pumpkin Glazed Donuts - 6 Count","Donuts","Glazed Donuts"],
