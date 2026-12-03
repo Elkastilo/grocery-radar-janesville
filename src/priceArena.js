@@ -28,7 +28,7 @@ function comparisonUnit(row) {
 
 function isConditionalOffer(row) {
   const conditions = String(row.promotion_conditions || "").toLowerCase();
-  return CONDITIONAL_TYPES.has(String(row.price_type || "regular").toLowerCase()) || /coupon|loyalty|reward|member|card required|must buy|buy \d|limit \d|with app/.test(conditions) || Number(row.multibuy_quantity || 0) > 1;
+  return Boolean(Number(row.coupon_required || 0)) || CONDITIONAL_TYPES.has(String(row.price_type || "regular").toLowerCase()) || /coupon|loyalty|reward|member|card required|must buy|buy \d|limit \d|with app/.test(conditions) || Number(row.multibuy_quantity || 0) > 1;
 }
 
 // Savings compare the shelf offer amount, never the normalized comparison price
@@ -175,10 +175,17 @@ function basketPlanForStores(items, rows, storeIds) {
         if (quantity % required !== 0 || !Number.isFinite(totalOffer) || totalOffer <= 0) return null;
         return { row, lineTotal: totalOffer * (quantity / required), paidUnitPrice: totalOffer / required, comparisonTotal: (comparisonPriceValue(row) ?? Infinity) * quantity };
       }
-      const itemPrice = itemPriceValue(row);
       const comparisonPrice = comparisonPriceValue(row);
+      const rawItemPrice = itemPriceValue(row);
+      // A per-weight rate is not the price of one package. Only use an
+      // explicitly provided package amount or retailer-backed item estimate.
+      const rateOnly = /^per_(lb|oz|kg|g|fl_oz)$/.test(String(row.price_basis || "")) && rawItemPrice !== null && comparisonPrice !== null && Math.abs(rawItemPrice-comparisonPrice)<0.005;
+      const packageAmount = Number(row.package_price);
+      const estimate = Number(row.estimated_item_price);
+      const itemPrice = rateOnly ? packageAmount>0 && Number.isFinite(packageAmount) ? packageAmount : estimate>0 && Number.isFinite(estimate) ? estimate : null : rawItemPrice;
+      const isEstimated = rateOnly && !(packageAmount>0 && Number.isFinite(packageAmount)) && itemPrice !== null;
       if (itemPrice === null || comparisonPrice === null) return null;
-      return { row, lineTotal: itemPrice * quantity, paidUnitPrice: itemPrice, comparisonTotal: comparisonPrice * quantity };
+      return { row, lineTotal: itemPrice * quantity, paidUnitPrice: itemPrice, comparisonTotal: comparisonPrice * quantity, isEstimated };
     }).filter(Boolean).sort((left, right) => left.lineTotal - right.lineTotal || left.comparisonTotal - right.comparisonTotal || String(left.row.store_name).localeCompare(String(right.row.store_name)));
     const selected = candidates[0];
     if (!selected) { missing.push(item); continue; }
@@ -188,6 +195,7 @@ function basketPlanForStores(items, rows, storeIds) {
       report: row,
       quantity,
       item_price: selected.paidUnitPrice,
+      is_estimated: Boolean(selected.isEstimated),
       comparison_price: comparisonPriceValue(row),
       comparison_unit: comparisonUnit(row),
       line_total: Number(lineTotal.toFixed(2))
@@ -200,7 +208,10 @@ function optimizeBasket(items, rows, stores, maxStores = "any", mode = "all") {
   // Keep ordinary and promotional offers until quantity eligibility is known.
   const offers = comparableRows(rows, mode);
   const eligibleStoreIds = stores.filter((store) => offers.some((row) => Number(row.store_id) === Number(store.id))).map((store) => Number(store.id));
-  const planSort = (a, b) => b.matched_count - a.matched_count || a.estimated_total - b.estimated_total || a.store_ids.length - b.store_ids.length || a.store_ids.join(",").localeCompare(b.store_ids.join(","));
+  const matchedKey = plan => plan.matches.map(match => JSON.stringify([Number(match.item.product_id),Number(match.item.quantity || 1)])).sort().join("|");
+  // Full plans and identical partial subsets may be compared by cost.
+  // Equal counts of different products do not establish a cheaper basket.
+  const planSort = (a,b) => b.matched_count-a.matched_count || matchedKey(a).localeCompare(matchedKey(b)) || a.estimated_total-b.estimated_total || a.store_ids.length-b.store_ids.length || a.store_ids.join(",").localeCompare(b.store_ids.join(","));
   const oneStorePlans = eligibleStoreIds.map(id => basketPlanForStores(items, offers, [id])).sort(planSort);
   const plansUpTo = limit => Array.from({length: Math.min(limit, eligibleStoreIds.length)}, (_, i) => i + 1).flatMap(n => combinations(eligibleStoreIds, n).map(ids => basketPlanForStores(items, offers, ids))).sort(planSort);
   const twoStorePlans = plansUpTo(2);
@@ -208,7 +219,13 @@ function optimizeBasket(items, rows, stores, maxStores = "any", mode = "all") {
   const requestedMax = maxStores === "any" ? "any" : Math.max(1, Math.min(3, Math.floor(Number(maxStores) || 1)));
   const candidates = requestedMax === "any" ? [allStorePlan] : requestedMax === 1 ? oneStorePlans : requestedMax === 2 ? twoStorePlans : plansUpTo(requestedMax);
   const selected = candidates[0] || basketPlanForStores(items, [], []);
-  const commonItems = items.filter(item => eligibleStoreIds.length && eligibleStoreIds.every(id => basketPlanForStores([item], offers, [id]).matched_count === 1));
+  const offersByProduct = new Map();
+  for (const row of offers) {
+    const id=Number(row.product_id);
+    if (!offersByProduct.has(id)) offersByProduct.set(id,[]);
+    offersByProduct.get(id).push(row);
+  }
+  const commonItems = items.filter(item => eligibleStoreIds.length && eligibleStoreIds.every(id => basketPlanForStores([item], offersByProduct.get(Number(item.product_id)) || [], [id]).matched_count === 1));
   const commonProductIds = commonItems.map(item => Number(item.product_id));
   const comparableSubset = oneStorePlans.map(plan => basketPlanForStores(commonItems, offers, plan.eligible_store_ids));
   return { mode, max_stores: requestedMax, requested_count: items.length, participating_store_count: eligibleStoreIds.length, selected, best_one_store: oneStorePlans[0] || null, best_two_stores: twoStorePlans[0] || null, cheapest_any_store: allStorePlan, store_coverage: oneStorePlans, comparable_subset: { product_count: commonItems.length, product_ids: commonProductIds, stores: comparableSubset }, coverage_warning: selected.matched_count < items.length ? "Totals are partial. Missing products are not treated as free or as expensive." : "All requested products have a current verified match in this plan." };
