@@ -812,6 +812,11 @@ async function main() {
   assert.equal(findDuplicateCandidates({ name: "Pears", product_url: shared, raw_size_text: "3 lb" }, [], prior, 1).length, 0);
   assert.equal(findDuplicateCandidates({ name: "Apples", product_url: shared, raw_size_text: "3 lb" }, [], prior, 1).length, 0);
   assert.equal(findDuplicateCandidates({ name: "Milk", raw_size_text: "1 gallon" }, [{ id: 2, display_name: "Milk", default_size_text: "1 quart" }], [], 1).length, 0);
+  const multipackProduct = {id:77,display_name:"Fixture Soda",preferred_brand:"Fixture Brand",default_size_text:"12 x 12 fl oz"};
+  const multipackPrior = {id:78,product_id:77,store_id:1,sku:"FIXTURE-SKU",item_name:"Fixture Soda",brand:"Fixture Brand",size_text:"12 x 12 fl oz"};
+  const multipackInput = {name:"Fixture Soda",brand:"Fixture Brand",raw_size_text:"12 × 12 fl oz",sku:"FIXTURE-SKU"};
+  assert.equal(findDuplicateCandidates(multipackInput,[multipackProduct],[multipackPrior],1)[0].confidence,"high");
+  assert.equal(findDuplicateCandidates({...multipackInput,raw_size_text:"24 × 12 fl oz"},[multipackProduct],[multipackPrior],1).length,0);
   assert.equal(findDuplicateCandidates({ name: "Rice Snacks", raw_size_text: "6oz" }, [{ id: 3, display_name: "Rice Snacks", default_size_text: "6 oz" }], [], 1).length, 1);
   assert.equal(findDuplicateCandidates({ name: "Milk", raw_size_text: "6 oz", gtin: "12345678" }, [{ id: 4, display_name: "Milk", default_size_text: "6 oz", upc: "87654321" }], [], 1).length, 0);
   assert.equal(findDuplicateCandidates({ name: "Apples", sku: "abc", raw_size_text: "5 lb" }, [], [{ ...prior[0], sku: "abc" }], 1).length, 0);
