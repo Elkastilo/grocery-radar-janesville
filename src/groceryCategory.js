@@ -108,12 +108,11 @@ function dairyProductIdentity(fields={}) {
 
 // Pet identity is evaluated before human-food flavors and storage terms.
 function petProductIdentity(fields={}) {
-  const norm=v=>String(v||"").normalize("NFKC").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
+  const norm=v=>String(v||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
   const name=norm(fields.name);
   const context=norm([fields.department,fields.category,fields.subcategory,fields.product_type,fields.collection_context].filter(Boolean).join(" "));
   const brand=norm(fields.brand);
-  let sourceSlug="";
-  try { const url=new URL(fields.product_url); if(url.protocol==="https:"&&["www.aldi.us","aldi.us"].includes(url.hostname)&&/^\/store\/aldi\/products\/[^/]+\/?$/.test(url.pathname)) sourceSlug=norm(url.pathname); } catch {}
+  const sourceSlug=norm(String(fields.product_url||"").match(/^https:\/\/(?:www\.)?aldi\.us\/store\/aldi\/products\/([^/?#]+)(?:\/?(?:[?#].*)?)?$/i)?.[1]||"");
   const trusted=/\b(?:heart to tail|pure being)\b/.test(name+" "+brand)||/\b(?:pet supplies|pet food|dog food|cat food|dog treats|cat treats|cat litter|rc all pet supplies|rc dogs|rc cats|rc more pet supplies)\b/.test(context);
   const dog=/\b(?:dogs?|pupp(?:y|ies)|canine)\b/.test(name.replace(/\b(?:hot|corn) dogs?\b/g,""));
   const cat=/\b(?:cats?|kittens?|kitty|feline)\b/.test(name);
@@ -130,7 +129,7 @@ function petProductIdentity(fields={}) {
   if(/\b(?:training pads?|puppy pads?|pee pads?|waste bags?|poop bags?|pet waste|pet stain|pet odor)\b/.test(name))return result("Waste & Cleanup",/\bpads?\b/.test(name)?"Training Pads":/\bbags?\b/.test(name)?"Waste Bags":"Stain & Odor Cleaners");
   if(/\b(?:bowls?|food storage|food containers?|water fountains?|feeders?|water dispensers?|feeding mats?)\b/.test(name))return result("Feeding & Watering",/\b(?:storage|containers?)\b/.test(name)?"Food Storage":/\b(?:water fountains?|water dispensers?)\b/.test(name)?"Water Dispensers":/\bfeeders?\b/.test(name)?"Feeders":/\bmats?\b/.test(name)?"Feeding Mats":"Bowls");
   if(/\b(?:beds?|blankets?|crates?|carriers?|kennels?|houses?|cages?)\b/.test(name))return result("Beds & Travel",/\b(?:crates?|kennels?|cages?)\b/.test(name)?"Crates & Kennels":/\bcarriers?\b/.test(name)?"Carriers":/\bblankets?\b/.test(name)?"Blankets":/\bhouses?\b/.test(name)?"Pet Houses":"Beds");
-  if(/\b(?:leashes?|collars?|harnesses?|pet clothing|dog coats?|dog sweaters?|pet apparel|bandanas?)\b/.test(name))return result("Walking & Apparel",/\bleashes?\b/.test(name)?"Leashes":/\bcollars?\b/.test(name)?"Collars":/\bharnesses?\b/.test(name)?"Harnesses":"Pet Apparel");
+  if(/\b(?:leashes?|collars?|harness(?:es)?|pet clothing|dog coats?|dog sweaters?|pet apparel|bandanas?)\b/.test(name))return result("Walking & Apparel",/\bleashes?\b/.test(name)?"Leashes":/\bcollars?\b/.test(name)?"Collars":/\bharness(?:es)?\b/.test(name)?"Harnesses":"Pet Apparel");
   if(/\b(?:shampoo|conditioner|grooming|brushes?|combs?|nail clippers?|pet wipes|dog wipes|cat wipes|toothbrushes?|toothpaste)\b/.test(name))return result("Grooming & Hygiene",/\b(?:shampoo|conditioner)\b/.test(name)?"Bath Products":/\b(?:brushes?|combs?)\b/.test(name)?"Brushes & Combs":/\bnail\b/.test(name)?"Nail Care":/\bwipes\b/.test(name)?"Pet Wipes":/\b(?:toothbrushes?|toothpaste)\b/.test(name)?"Dental Care":"");
   if(/\b(?:flea|tick|supplements?|vitamins?|probiotics?|joint support)\b/.test(name))return result("Pet Health & Wellness",/\b(?:flea|tick)\b/.test(name)?"Flea & Tick Care":"Supplements");
   if(/\b(?:treats?|chews?|biscuits?|dental sticks?|rawhide|antlers?|jerky|lickable|catnip)\b/.test(name)&&(dog||cat||pet||trusted)){
@@ -140,7 +139,7 @@ function petProductIdentity(fields={}) {
   }
   if(/\b(?:food|kibble|entrees?|pate|meal toppers?)\b/.test(name)&&(dog||cat||pet||trusted)){
     const foodEvidence=norm([fields.product_type,fields.subcategory].filter(Boolean).join(" "));
-    const cut=/\b(?:toppers?|mix ins?)\b/.test(name)?"Food Toppers":/\b(?:wet|canned|pate|gravy|savory juices|entrees?|broth)\b/.test(name)||/\b(?:wet dog food|wet cat food|wet pet food)\b/.test(sourceSlug+" "+foodEvidence)||/^wet food$/.test(foodEvidence)?"Wet Food":/\b(?:dry|kibble)\b/.test(name)||/\b(?:dry dog food|dry cat food|dry pet food)\b/.test(sourceSlug+" "+foodEvidence)||/^dry food$/.test(foodEvidence)?"Dry Food":/\b(?:freeze dried|frozen|fresh food|refrigerated)\b/.test(name)?"Fresh & Frozen Food":"";
+    const cut=/\b(?:toppers?|mix ins?)\b/.test(name)?"Food Toppers":/\b(?:wet|canned|pate|gravy|savory juices|broth)\b/.test(name)||/\b(?:wet dog food|wet cat food|wet pet food)\b/.test(sourceSlug+" "+foodEvidence)||/^wet food$/.test(foodEvidence)?"Wet Food":/\b(?:dry|kibble)\b/.test(name)||/\b(?:dry dog food|dry cat food|dry pet food)\b/.test(sourceSlug+" "+foodEvidence)||/^dry food$/.test(foodEvidence)?"Dry Food":/\b(?:freeze dried|frozen|fresh food|refrigerated)\b/.test(name)?"Fresh & Frozen Food":"";
     return result(species+" Food",cut);
   }
   if(trusted)return {department:"pet",facets:null};
