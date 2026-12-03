@@ -192,7 +192,7 @@ async function integrationTests() {
     const withSeventh = await fetch(`${app.baseUrl}/api/savings/products/${productIds[1]}/comparison`).then((response) => response.json());
     assert.ok(withSeventh.comparison.stores.some((row) => row.store_name === "Arena Store 7"), "A newly added active Janesville store must participate without a code change.");
     const productPage = await fetch(`${app.baseUrl}/api/products/${productIds[1]}`).then((response) => response.json()); assert.equal(productPage.store_comparison.stores.length, 7);
-    const clientSource = fs.readFileSync(path.join(ROOT, "client/src/App.jsx"), "utf8"); assert.match(clientSource, /Savings across every store/); assert.match(clientSource, /saved on this device/); assert.match(clientSource, /Different products are clearly labeled/);
+    const clientSource = fs.readFileSync(path.join(ROOT, "client/src/App.jsx"), "utf8"); assert.match(clientSource, /Savings across (?:<em>)?every store/); assert.match(clientSource, /saved on this device/); assert.match(clientSource, /Different products are clearly labeled/);
     assert.match(clientSource, /money\(match\.line_total\)/, "The Shopping plan must render the server-calculated shopper line total.");
     assert.match(clientSource, /<ProductImage item=\{match\.report\}/, "Shopping Plan rows must render the canonical shopper product image component.");
     if(process.env.SHOPPER_BROWSER_AUDIT==="1"){

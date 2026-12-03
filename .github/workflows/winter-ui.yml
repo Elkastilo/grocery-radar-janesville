@@ -1,0 +1,30 @@
+name: Winter Edition UI verification
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  winter-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build shopper application
+        run: npm run build:all
+      - name: Install browser test runner
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Check winter layouts using isolated UI fixtures
+        run: node scripts/test-winter-ui.js
+      - name: Save responsive screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: winter-ui-screenshots
+          path: winter-ui-screenshots/
+          if-no-files-found: ignore
