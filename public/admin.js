@@ -4564,7 +4564,7 @@ function renderCategoryUrlPreview(data) {
         <div class="importer-unit-price"><strong>${escapeHtml(unitPriceLabel)}</strong><span>Unit price</span></div>
         <div class="importer-store"><strong>${escapeHtml(category.retailer?.retailer_name || "Retailer not recognized")}</strong>${priceSource.retailer_store_id ? `<span>Store #${escapeHtml(priceSource.retailer_store_id)}</span>` : ""}<span class="importer-location-badge location-${escapeHtml(storeSourceConfirmed ? "confirmed_store_source" : storeConfirmed ? "confirmed_janesville" : "unknown")}">${storeSourceConfirmed ? "Store source confirmed" : storeConfirmed ? "Store confirmed" : "Store not confirmed"}</span></div>
         <div class="importer-duplicate">${duplicates.length ? `<span class="duplicate-warning">⚠ Possible duplicate</span>${duplicates[0].product_id ? `<button class="importer-link" type="button" data-view-match="${duplicates[0].product_id}">View match</button>` : `<span>${escapeHtml(duplicates[0].name || "Prior import")}</span>`}` : '<span class="duplicate-clear">✓ No match</span>'}</div>
-        <div class="importer-row-actions"><button class="primary-button importer-approve-button" type="button" data-approve-import="${index}" ${initialReadiness.ready === true ? "" : "disabled"}>${initialReadiness.ready === true ? "Approve" : "Complete details"}</button>${needsCriticalDetails && fields.product_url ? `<button class="importer-icon-button importer-fetch-details" type="button" data-fetch-import-details="${index}">Fetch details</button>` : ""}${fields.product_url ? `<a class="importer-icon-button" href="${escapeHtml(fields.product_url)}" target="_blank" rel="noopener noreferrer" aria-label="Open source product page">Source</a>` : ""}<button class="importer-icon-button" type="button" data-toggle-import-details="${index}" aria-expanded="false" aria-controls="import-details-${index}">Edit <span aria-hidden="true">⌄</span></button></div>
+        <div class="importer-row-actions"><button class="primary-button importer-approve-button" type="button" data-approve-import="${index}" ${initialReadiness.ready === true ? "" : "disabled"}>${initialReadiness.ready === true ? "Approve" : "Complete details"}</button>${(needsCriticalDetails || fields.classification_review_reason || !fields.catalog_facets?.type) && fields.product_url ? `<button class="importer-icon-button importer-fetch-details" type="button" data-fetch-import-details="${index}">Fetch details</button>` : ""}${fields.product_url ? `<a class="importer-icon-button" href="${escapeHtml(fields.product_url)}" target="_blank" rel="noopener noreferrer" aria-label="Open source product page">Source</a>` : ""}<button class="importer-icon-button" type="button" data-toggle-import-details="${index}" aria-expanded="false" aria-controls="import-details-${index}">Edit <span aria-hidden="true">⌄</span></button></div>
       </div>
       <div class="importer-required-status" data-required-status ${initialReadiness.ready === true ? "hidden" : ""}>${escapeHtml((initialReadiness.reasons || []).map((reason) => reason.replace(/_/g, " ")).join(" · ") || (positiveImporterPrice(fields.price) === null ? "Missing price" : "Complete required details"))}</div>
       ${fields.estimated_package_price && fields.per_lb_price ? `<div class="importer-location-note">${escapeHtml(`Retailer estimate: $${Number(fields.estimated_package_price).toFixed(2)} for about ${fields.package_weight || "?"} ${fields.package_weight_unit || "lb"}; ${positiveImporterPrice(fields.price) === null ? "per-pound price needs review" : `price shown is $${Number(fields.per_lb_price).toFixed(2)}/lb`}.`)}</div>` : ""}
@@ -4827,6 +4827,16 @@ function applyImporterProductToRow(row, product) {
   for (const [name, value] of Object.entries(mappings)) {
     const control = row.querySelector(`[name="${name}"]`);
     if (control && value !== undefined && value !== null) control.value = value;
+  }
+  // Preserve an explicitly confirmed admin classification; otherwise show
+  // the newly enriched evidence rather than keeping stale product facets.
+  if(!row.querySelector('[name="confirm_classification"]')?.checked && fields.catalog_category){
+    const select=row.querySelector('[name="category"]');
+    if(select)select.value=fields.catalog_category;
+    for(const key of ["animal","type","cut"]){const control=row.querySelector('[name="catalog_'+key+'"]');if(control)control.value=fields.catalog_facets?.[key]||"";}
+    row.dataset.classificationConflict=String(Boolean(fields.classification_review_reason));
+    const warning=row.querySelector("[data-classification-review]");
+    if(warning){warning.textContent=fields.classification_review_reason||"";warning.hidden=!fields.classification_review_reason;}
   }
   const imageChoice = row.querySelector('[name="use_image_source"]');
   if (imageChoice && fields.image_url) { imageChoice.disabled = false; imageChoice.checked = true; }
