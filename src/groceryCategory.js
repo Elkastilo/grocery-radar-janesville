@@ -1,5 +1,25 @@
 "use strict";
 
+// Ambiguous names such as fruit bars and cookie sandwiches need reliable frozen-dessert context.
+function frozenDessertType(fields={}) {
+  const clean = value => String(value||"").normalize("NFKC").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ").replace(/\s+/g," ");
+  const name=clean(fields.name);
+  const context=clean([fields.department,fields.category,fields.subcategory,fields.product_type,fields.collection_context].filter(Boolean).join(" "));
+  if (/\b(?:mix|flavou?ring|extract|syrup|topping|cones? empty|ice cream maker|ice cream scoop)\b/.test(name) || /\bice cream flavou?red\b/.test(name)) return "";
+  const knownIce=/\b(?:ice cream|gelato|sherbet|sorbet|popsicles?|ice pops?|frozen yogurt|frozen fruit bars?)\b/.test(name);
+  const contextIce=/\b(?:ice cream|gelato|frozen desserts?|ice pops?|popsicles?|sorbet)\b/.test(context);
+  if (!knownIce && !contextIce) return "";
+  if (/\b(?:ice cream|cookie|wafer)\b.*\bsandwich(?:es)?\b/.test(name) || (contextIce && /\bsandwich(?:es)?\b/.test(name))) return "Ice Cream Sandwiches";
+  if (/\bfruit bars?\b/.test(name)) return "Frozen Fruit Bars";
+  if (/\bgelato\b/.test(name)) return "Gelato";
+  if (/\b(?:ice pops?|popsicles?)\b/.test(name)) return "Ice Pops";
+  if (/\b(?:sorbet|sherbet)\b/.test(name)) return "Sorbet & Sherbet";
+  if (/\bfrozen yogurt\b/.test(name)) return "Frozen Yogurt";
+  if (/\bice cream\b/.test(name) && /\bbars?\b/.test(name)) return "Ice Cream Bars";
+  if (/\bice cream\b/.test(name)) return "Ice Cream";
+  return "";
+}
+
 function inferGroceryCategory(value) {
   const name = String(value || "").normalize("NFKC").toLowerCase().replace(/[’']/g, "").replace(/[-–—]/g, " ");
   // Recognize the sold product rather than an ingredient or flavor.
@@ -29,4 +49,4 @@ function inferIntakeCategory(name) {
   return "other";
 }
 
-module.exports = { inferGroceryCategory, inferIntakeCategory };
+module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType };
