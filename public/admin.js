@@ -4368,6 +4368,10 @@ function importerRowReadiness(row) {
   if (row.dataset.retailerRecognized === "false") reasons.push("retailer_required");
   if (row.dataset.retailerId === "aldi" && row.dataset.storeSourceConfirmed !== "true") reasons.push("location_confirmation_required");
   if (row.dataset.hasDuplicates === "true" && !["use_existing", "create_separate"].includes(values.duplicate_decision)) reasons.push("duplicate_decision_required");
+  if (row.hasAttribute("data-category-product")) {
+    if (!values.category || values.category==="other" || !String(values.catalog_type||"").trim()) reasons.push("classification_required");
+    if (row.dataset.classificationConflict==="true" && values.confirm_classification!==true) reasons.push("classification_confirmation_required");
+  }
   return { ready: reasons.length === 0, status: reasons.length === 0 ? "ready" : "needs_review", reasons, imageRequired: false };
 }
 
@@ -4384,7 +4388,7 @@ function refreshImporterRowReadiness(row) {
   if (fetchDetails && !row.classList.contains("is-fetching-details")) fetchDetails.hidden = readiness.ready;
   const required = row.querySelector("[data-required-status]");
   if (required) {
-    const labels = { name_required: "Missing product name", name_suspicious: "Product name looks suspicious", price_required: "Missing price", price_suspicious: "Price is unusually large", price_conflict: "Conflicting prices", size_required: "Package size needs review", store_required: "Missing retailer store", source_required: "Invalid product URL", retailer_required: "Unsupported retailer", location_confirmation_required: "Store not confirmed", duplicate_decision_required: "Resolve duplicate" };
+    const labels = { name_required: "Missing product name", name_suspicious: "Product name looks suspicious", price_required: "Missing price", price_suspicious: "Price is unusually large", price_conflict: "Conflicting prices", size_required: "Package size needs review", store_required: "Missing retailer store", source_required: "Invalid product URL", retailer_required: "Unsupported retailer", location_confirmation_required: "Store not confirmed", duplicate_decision_required: "Resolve duplicate", classification_required: "Choose department and product type in Edit", classification_confirmation_required: "Confirm conflicting classification in Edit" };
     required.textContent = readiness.reasons.map((reason) => labels[reason]).filter(Boolean).join(" · ");
     required.hidden = readiness.ready;
   }
@@ -4549,7 +4553,7 @@ function renderCategoryUrlPreview(data) {
     const storeConfirmed = storeSourceConfirmed || locationConfirmed;
     const initialReadiness = product.readiness || {};
     const needsCriticalDetails = positiveImporterPrice(fields.price) === null || !String(fields.name || "").trim();
-    return `<article class="importer-product-row ${selected ? "is-selected" : ""} ${needsCriticalDetails ? "needs-details" : ""}" data-category-product="${index}" data-import-key="${escapeHtml(importerRequestKey(index))}" data-has-duplicates="${duplicates.length > 0}" data-retailer-recognized="${category.retailer?.recognized === true}" data-retailer-id="${escapeHtml(category.adapter || category.retailer?.retailer || "")}" data-approval-ready="${initialReadiness.ready === true}" data-store-source-confirmed="${storeConfirmed}">
+    return `<article class="importer-product-row ${selected ? "is-selected" : ""} ${needsCriticalDetails ? "needs-details" : ""}" data-category-product="${index}" data-classification-conflict="${Boolean(fields.classification_review_reason && fields.catalog_facets?.type)}" data-import-key="${escapeHtml(importerRequestKey(index))}" data-has-duplicates="${duplicates.length > 0}" data-retailer-recognized="${category.retailer?.recognized === true}" data-retailer-id="${escapeHtml(category.adapter || category.retailer?.retailer || "")}" data-approval-ready="${initialReadiness.ready === true}" data-store-source-confirmed="${storeConfirmed}">
       <div class="importer-product-main">
         <label class="importer-select" aria-label="Include ${escapeHtml(fields.name || `product ${index + 1}`)}"><input type="checkbox" name="selected" ${selected ? "checked" : ""}><span></span></label>
         <div class="importer-thumb" ${fields.image_url ? `data-import-image-frame data-import-image-url="${escapeHtml(fields.image_url)}"` : ""}>${imagePreview ? `<img src="${escapeHtml(imagePreview)}" alt="Sanitized product preview for ${escapeHtml(fields.name || "detected product")}" loading="lazy" decoding="async" data-import-image><span class="importer-image-fallback">Image unavailable</span><button class="importer-image-retry" type="button" data-retry-import-image hidden>Retry</button>` : '<span class="importer-image-fallback is-visible">No image</span>'}</div>
@@ -4570,6 +4574,7 @@ function renderCategoryUrlPreview(data) {
         <div class="importer-edit-heading"><div><strong>Product details</strong><span>Correct extracted values before saving.</span></div><span>${escapeHtml((product.methods_used || []).map(titleCase).join(", ") || "Structured product data")}</span></div>
         <div class="importer-edit-grid">
           ${importerCatalogFields(fields)}
+          <label class="importer-checkbox-field" data-classification-confirm ${fields.classification_review_reason && fields.catalog_facets?.type ? "" : "hidden"}><span><input type="checkbox" name="confirm_classification"> I reviewed the product evidence and confirm this classification</span></label>
         <div class="importer-source-status"><span data-image-status>${fields.image_url ? "Downloading preview…" : "Image unavailable"}</span><span>${fields.image_url ? "Saved after approval" : "Import continues without it"}</span></div>
         <div class="importer-confidence"><span data-import-status class="badge ${initialReadiness.ready === true ? "status-ready" : "confidence-low"}">${initialReadiness.ready === true ? "Ready" : "Needs Review"}</span>${confidenceBadge(product.overall_confidence)}<span class="importer-field-confidence">Price: ${escapeHtml(titleCase(product.confidence?.price || "unknown"))}</span><span class="relevance-${escapeHtml(relevance)}">${escapeHtml(titleCase(relevance))} relevance</span></div>
           ${importerField("name", "Product name", fields.name, product.confidence?.name, { maxlength: 120 })}
@@ -4647,6 +4652,10 @@ function renderCategoryUrlPreview(data) {
         const facets=result.classifications[index].facets||{};
         const select=card.querySelector('select[name="category"]');if(!select)return;
         select.value=department;
+        card.dataset.classificationConflict="false";
+        const confirm=card.querySelector('[name="confirm_classification"]');if(confirm)confirm.checked=false;
+        const label=card.querySelector("[data-classification-confirm]");if(label)label.hidden=true;
+        const warning=card.querySelector("[data-classification-review]");if(warning)warning.hidden=true;
         for(const key of ["animal","type","cut"]){const field=card.querySelector('[name="catalog_'+key+'"]');if(field)field.value=facets[key]||"";}
         const display=card.querySelector('[data-display="catalog-facets"]');if(display)display.textContent=[facets.animal,facets.type,facets.cut].filter(Boolean).join(" · ")||"Classification needs review";
         if(!facets.type)unknown++;
@@ -4707,6 +4716,7 @@ function renderCategoryUrlPreview(data) {
       const set = (name, value) => card.querySelectorAll(`[data-display="${name}"]`).forEach((node) => { node.textContent = value; node.hidden = !value; });
       set("name", values.name || "Unnamed product");
       set("brand", values.brand || "");
+      set("catalog-facets",[values.catalog_animal,values.catalog_type,values.catalog_cut].filter(Boolean).join(" · ")||"Classification needs review");
       set("price", importerPriceLabel(values.price));
       const regular = meaningfulRegularPrice(values.price, values.regular_price);
       set("regular_price", regular === null ? "—" : importerPriceLabel(regular));
@@ -4721,6 +4731,13 @@ function renderCategoryUrlPreview(data) {
       card.querySelector('input[name="selected"]')?.dispatchEvent(new Event("change"));
     };
     card.querySelectorAll(".importer-edit-panel input,.importer-edit-panel select").forEach((input) => input.addEventListener("input", refreshDisplay));
+    card.querySelector('select[name="category"]')?.addEventListener("change",()=>{
+      for(const key of ["animal","type","cut"]){const field=card.querySelector('[name="catalog_'+key+'"]');if(field)field.value="";}
+      const confirm=card.querySelector('[name="confirm_classification"]');if(confirm)confirm.checked=false;
+      card.dataset.classificationConflict="true";
+      const label=card.querySelector("[data-classification-confirm]");if(label)label.hidden=false;
+      refreshDisplay();
+    });
   });
   (category.products || []).forEach((product, index) => {
     const card = preview.querySelector(`[data-category-product="${index}"]`);
