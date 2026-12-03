@@ -12,7 +12,7 @@ const { cleanCatalogFacets, suggestCatalogFacets } = require("./src/catalogFacet
 const { CLAIMS, ALLERGENS, productIntelligence, verifyAttributePayload, comparableWeightPrice, applyCategoryAlias } = require("./src/productIntelligence");
 let categoryAliases = [];
 const { classifyMeat } = require("./src/meatClassification");
-const { inferIntakeCategory } = require("./src/groceryCategory");
+const { inferIntakeCategory, isAldiFrozenCollection } = require("./src/groceryCategory");
 const { securityHeaders } = require("./src/securityHeaders");
 const { safeRemoteFetch, safeCategoryRemoteFetch, safeRemoteJsonFetch, CATEGORY_DEFAULTS, validateRemoteUrl, SafeFetchError } = require("./src/safeRemoteFetch");
 const { createProductImagePreviewHandler, storeSanitizedRemoteImage, RemoteImageError } = require("./src/remoteProductImage");
@@ -20210,6 +20210,37 @@ function applyCatalogRules(fields,rules) {
   const facets=applyCategoryAlias(result.catalog_facets,result.catalog_category,categoryAliases)||result.catalog_facets;
   return {...result,catalog_facets:facets,intelligence:productIntelligence({...result,category:result.catalog_category},facets)};
 }
+// Read-only audit: use the latest approved import's collection evidence, not a
+// guessed product name, and never override manager-reviewed classifications.
+app.get("/api/admin/catalog-intelligence/frozen-audit",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const rows=await all("SELECT p.id,p.display_name,p.category,p.default_size_text,p.preferred_brand,p.default_storage_condition,p.product_attributes_json,i.fetched_url FROM products p JOIN product_url_imports i ON i.id=(SELECT MAX(j.id) FROM product_url_imports j WHERE j.approved_product_id=p.id AND j.approval_status='approved') WHERE p.status='active' ORDER BY p.display_name,p.id");
+  const suggestions=[];
+  for(const row of rows){
+    if(!/^https:\/\//i.test(row.fetched_url||"")||!isAldiFrozenCollection(row.fetched_url))continue;
+    const saved=parseMetadataJson(row.product_attributes_json).import_classification;
+    if(Number(saved?.version)>=3)continue;
+    const previous=publicCatalogFacets(row,row.display_name)||{};
+    const storage=productIntelligence(row,previous)?.storage;
+    if((storage?.source==="staff_verified_label"&&storage.value!=="Frozen")||/\b(?:refrigerated|shelf.stable|ambient|fresh|keep dry)\b/i.test(row.default_storage_condition||""))continue;
+    const inferred=suggestCatalogFacets({name:row.display_name},"frozen");
+    const next=applyCategoryAlias(inferred,"frozen",categoryAliases)||inferred;
+    if(!next?.type||(row.category==="frozen"&&previous.type===next.type&&(previous.cut||"")===(next.cut||"")))continue;
+    suggestions.push({id:row.id,name:row.display_name,brand:row.preferred_brand,size:row.default_size_text,from_department:row.category,from_type:previous.type||"",from_cut:previous.cut||"",department:"frozen",type:next.type,cut:next.cut||"",source_url:row.fetched_url});
+  }
+  response.setHeader("Cache-Control","no-store");
+  response.json({total:suggestions.length,suggestions:suggestions.slice(0,100),note:"Latest approved ALDI frozen collection only. Manager-reviewed classifications and conflicting storage evidence are excluded. Review each product before applying changes."});
+}));
+app.post("/api/admin/catalog-intelligence/classification-preview",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const department=cleanText(request.body.department,40),items=request.body.items;
+  if(!CATEGORIES.includes(department)||department==="other"||!Array.isArray(items)||!items.length||items.length>500)return response.status(400).json({error:"Choose a department and 1–500 selected products."});
+  const rules=await catalogClassificationRules();
+  const classifications=items.map(item=>{
+    const name=cleanText(item?.name,120);
+    const fields=applyCatalogRules({name,catalog_category:department,catalog_facets:suggestCatalogFacets({name},department)},rules);
+    return {facets:cleanCatalogFacets(fields.catalog_facets,department)};
+  });
+  response.json({department,classifications});
+}));
 app.get("/api/admin/catalog-intelligence",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
   const rows=await all("SELECT id,display_name,category,preferred_brand,default_size_text,default_storage_condition,upc,variant,product_attributes_json FROM products WHERE status='active' ORDER BY display_name,id");
   const groups=new Map();
