@@ -1209,6 +1209,8 @@ async function loadCatalogIntelligence(){
     const query=new URLSearchParams(new FormData(intelligenceFilters));query.set("offset",intelligenceOffset);
     const data=await fetchJson("/api/admin/catalog-intelligence?"+query.toString()+(adminQuery()?"&"+adminQuery().replace(/^\?/,""):""));
     intelligenceGroups=data.groups;intelligenceFilters.hidden=false;updateIntelligenceOptions(data.departments);
+    const metrics=document.querySelector("#grCatalogMetrics");
+    if(metrics){const count=predicate=>data.groups.filter(predicate).reduce((total,row)=>total+Number(row.count||0),0);metrics.innerHTML=[["Active products",count(()=>true)],["Needs classification",count(row=>!row.type)],["Populated groups",data.groups.length],["Parser rules",data.rules.length],["Category mappings",(data.aliases||[]).length]].map(([label,value])=>'<article><span>'+escapeHtml(label)+'</span><strong>'+Number(value).toLocaleString()+'</strong></article>').join("");}
     const f=intelligenceFilters.elements,department=f.department.value;
     const groups=data.groups.filter(row=>!department||row.department===department);
     output.innerHTML='<details class="admin-card compact-card"><summary>Classification tree ('+groups.length+' populated groups)</summary>'+groups.map(row=>'<p class="field-help">'+escapeHtml([row.department,row.animal,row.type||"Unclassified",row.cut].filter(Boolean).join(" → "))+' · '+Number(row.count)+'</p>').join("")+'</details>'+
