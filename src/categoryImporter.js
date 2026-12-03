@@ -204,6 +204,11 @@ function categoryFromRetailerLabel(value) {
 }
 
 function importedProductCategory(fields = {}, adapter) {
+  // ALDI's dedicated department collections are stronger evidence than ingredient
+  // keywords or generic merchandising labels on individual records.
+  // Never infer a department from a mixed/promotional collection.
+  const collection = String(fields.collection_context || "").toLowerCase();
+  if (adapter === "aldi" && /^rc-(?:frozen-foods(?:-all)?|more-frozen(?:-[a-z0-9]+)*|frozen-[a-z0-9-]+|mozzarella-sticks|corn-dogs|chicken-nuggets|chicken-strips|chicken-wings|onion-rings|pizza-bites|tater-tots)(?:-\d+)?$/.test(collection)) return "frozen";
   if (frozenDessertType(fields)) return "frozen";
   for (const value of [fields.department, ...String(fields.category || "").split(/\s*[>›|]\s*/)]) {
     const category = categoryFromRetailerLabel(value);
