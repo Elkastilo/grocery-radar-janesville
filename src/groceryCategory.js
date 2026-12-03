@@ -138,7 +138,8 @@ function petProductIdentity(fields={}) {
   }
   if(/\b(?:food|kibble|entrees?|pate|meal toppers?)\b/.test(name)&&(dog||cat||pet||trusted)){
     const sourceSlug=norm(String(fields.product_url||"").replace(/^https?:\/\/[^/]+/i,"").split("?")[0]);
-    const cut=/\b(?:toppers?|mix ins?)\b/.test(name)?"Food Toppers":/\b(?:wet|canned|pate|gravy|savory juices|entrees?|broth)\b/.test(name)?"Wet Food":/\b(?:dry|kibble)\b/.test(name)||/\b(?:dry dog food|dry cat food|dry pet food)\b/.test(sourceSlug)?"Dry Food":/\b(?:freeze dried|frozen|fresh food|refrigerated)\b/.test(name)?"Fresh & Frozen Food":"";
+    const foodEvidence=norm([fields.product_type,fields.subcategory].filter(Boolean).join(" "));
+    const cut=/\b(?:toppers?|mix ins?)\b/.test(name)?"Food Toppers":/\b(?:wet|canned|pate|gravy|savory juices|entrees?|broth)\b/.test(name)||/\b(?:wet dog food|wet cat food|wet pet food)\b/.test(sourceSlug+" "+foodEvidence)||/^wet food$/.test(foodEvidence)?"Wet Food":/\b(?:dry|kibble)\b/.test(name)||/\b(?:dry dog food|dry cat food|dry pet food)\b/.test(sourceSlug+" "+foodEvidence)||/^dry food$/.test(foodEvidence)?"Dry Food":/\b(?:freeze dried|frozen|fresh food|refrigerated)\b/.test(name)?"Fresh & Frozen Food":"";
     return result(species+" Food",cut);
   }
   if(trusted)return {department:"pet",facets:null};
