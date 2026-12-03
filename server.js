@@ -6016,10 +6016,33 @@ function requireStaffPermission(permission) {
   };
 }
 
-// Temporary owner-only bulk catalog session, expires at midnight Central Dec 2.
-const OWNER_BULK_IMPORT_UNTIL = Date.parse("2026-12-03T06:00:00Z");
-function ownerBulkImportActive(request, now = Date.now()) {
-  return now < OWNER_BULK_IMPORT_UNTIL && !request.adminAccessViaPin && isSuperAdminAccount(request.adminUser);
+// Manual catalog maintenance by the authenticated protected owner has no
+// rolling request quota. Staff limits, SSRF checks and retailer limits remain.
+function ownerBulkImportActive(request) {
+  return Boolean(request.adminUser && !request.adminAccessViaPin && isSuperAdminAccount(request.adminUser));
+}
+
+// Bound simultaneous owner analyses, not the number of sequential imports.
+// Image previews keep their existing fetch constraints and can load in parallel.
+let activeOwnerUrlAnalyses = 0;
+function boundOwnerUrlAnalysis(request, response, next) {
+  if (!ownerBulkImportActive(request)) return next();
+  if (activeOwnerUrlAnalyses >= 1) {
+    response.status(409).json({error:"An import analysis is already running. Finish that analysis before starting another.",code:"IMPORT_ANALYSIS_IN_PROGRESS"});
+    return;
+  }
+  activeOwnerUrlAnalyses++;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    activeOwnerUrlAnalyses--;
+  };
+  response.once("finish", release);
+  // The remote fetch has its own bounded timeout; do not unlock while work
+  // is still running merely because the browser disconnected.
+  request.releaseOwnerUrlAnalysis = release;
+  next();
 }
 
 function limitProductUrlImports(request, response, next) {
@@ -18248,7 +18271,8 @@ app.get("/api/admin/product-url-imports/support", requireAdminAccess, requireLog
   response.json({ retailers: supportMatrix(), statuses: ["SUPPORTED", "PARTIAL", "UNAVAILABLE", "UNTESTED"] });
 });
 
-app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), limitUrlImportAnalysis, asyncRoute(async (request, response) => {
+app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), limitUrlImportAnalysis, boundOwnerUrlAnalysis, asyncRoute(async (request, response) => {
+  try {
   const requestedUrl = cleanText(request.body.url, 2000);
   if (!requestedUrl) {
     response.status(400).json({ error: "Enter an HTTPS product URL." });
@@ -18390,6 +18414,7 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
     }
     throw error;
   }
+  } finally { request.releaseOwnerUrlAnalysis?.(); }
 }));
 
 app.post("/api/admin/product-url-imports/enrich", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), limitProductUrlImports, asyncRoute(async (request, response) => {
