@@ -4368,7 +4368,7 @@ function importerRowReadiness(row) {
   if (row.dataset.retailerRecognized === "false") reasons.push("retailer_required");
   if (row.dataset.retailerId === "aldi" && row.dataset.storeSourceConfirmed !== "true") reasons.push("location_confirmation_required");
   if (row.dataset.hasDuplicates === "true" && !["use_existing", "create_separate"].includes(values.duplicate_decision)) reasons.push("duplicate_decision_required");
-  if (row.dataset.categoryProduct !== undefined) {
+  if (row.dataset.categoryProduct !== undefined || row.dataset.singleClassificationReview === "true") {
     if (!values.category || values.category==="other" || !String(values.catalog_type||"").trim()) reasons.push("classification_required");
     if (row.dataset.classificationConflict==="true" && values.confirm_classification!==true) reasons.push("classification_confirmation_required");
   }
@@ -4481,12 +4481,13 @@ function renderProductUrlPreview(data) {
   preview.innerHTML = `
     <div class="admin-panel-heading"><div><h4>Product found</h4><p class="field-help">Review every field. Low and Unknown fields need extra attention.</p></div><span data-import-status class="badge ${extraction.readiness?.ready ? "status-ready" : "confidence-low"}">${extraction.readiness?.ready ? "Ready" : "Needs Review"}</span>${confidenceBadge(extraction.overall_confidence)}</div>
     <div class="importer-single-preview">${imagePreview ? `<div class="importer-thumb" data-import-image-frame data-import-image-url="${escapeHtml(fields.image_url)}"><img src="${escapeHtml(imagePreview)}" alt="Sanitized preview of ${escapeHtml(fields.name || "detected product")}" data-import-image><span class="importer-image-fallback">Image unavailable</span><button class="importer-image-retry" type="button" data-retry-import-image hidden>Retry</button></div>` : '<div class="importer-thumb"><span class="importer-image-fallback is-visible">No image</span></div>'}<div><strong>${escapeHtml(fields.name || "Detected product")}</strong><span>${escapeHtml([fields.brand, fields.raw_size_text].filter(Boolean).join(" · "))}</span><b>${escapeHtml(importerPriceLabel(fields.price))}</b></div></div>
-    <form class="admin-control-grid" data-product-url-review-form data-import-key="${escapeHtml(importerRequestKey("single"))}" data-retailer-recognized="${extraction.retailer?.recognized === true}">
+    <form class="admin-control-grid" data-product-url-review-form data-single-classification-review="true" data-classification-conflict="${Boolean(fields.classification_review_reason)}" data-import-key="${escapeHtml(importerRequestKey("single"))}" data-retailer-recognized="${extraction.retailer?.recognized === true}">
       ${importerField("name", "Product name", fields.name, confidence.name, { maxlength: 120 })}
       ${importerField("brand", "Brand", fields.brand, confidence.brand, { maxlength: 80 })}
       ${importerField("variant", "Variant", fields.variant, confidence.variant, { maxlength: 80 })}
       <label><span>Category</span><select name="category">${importerCategoryOptions(fields.catalog_category)}</select></label>
       ${importerCatalogFields(fields)}
+      <label><span>Classification evidence</span><small class="field-help">${escapeHtml(fields.classification_review_reason || fields.classification_source || "Review product type")}</small><span><input type="checkbox" name="confirm_classification"> I verified this classification against the product evidence</span></label>
       ${importerField("price", "Current price", fields.price, confidence.price, { type: "number", min: 0.01, step: "0.01" })}
       ${importerField("regular_price", "Regular/original price", fields.regular_price, confidence.regular_price, { type: "number", min: 0.01, step: "0.01" })}
       <label><span>Sale price?</span><select name="sale_price"><option value="false">No / unclear</option><option value="true" ${fields.regular_price && fields.price < fields.regular_price ? "selected" : ""}>Yes</option></select></label>
@@ -4524,6 +4525,7 @@ function renderProductUrlPreview(data) {
     if (status) { status.textContent = readiness.ready ? "Ready" : "Needs Review"; status.className = `badge ${readiness.ready ? "status-ready" : "confidence-low"}`; }
   };
   reviewForm?.querySelectorAll("input,select").forEach((control) => control.addEventListener("input", refreshSingleReadiness));
+  reviewForm?.querySelector('[name="category"]')?.addEventListener("change",()=>{for(const key of ["animal","type","cut"]){const field=reviewForm.querySelector('[name="catalog_'+key+'"]');if(field)field.value="";}reviewForm.dataset.classificationConflict="true";reviewForm.elements.confirm_classification.checked=false;refreshSingleReadiness();});
   refreshSingleReadiness();
   bindImporterPreviewImages(preview);
   preview.querySelector("[data-product-url-cancel]")?.addEventListener("click", () => { productUrlAnalysis = null; preview.innerHTML = '<div class="empty-state"><strong>No results yet</strong><span>Analyze a retailer URL to review extracted products.</span></div>'; setUrlParserView("analyze"); });
@@ -5166,7 +5168,7 @@ async function saveProductUrlImport(event) {
   try {
     const data = await fetchJson("/api/admin/product-url-imports", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...values, idempotency_key: form.dataset.importKey, use_image_source: Boolean(form.elements.use_image_source?.checked), fetched_url: extraction.source_url, source_timestamp: extraction.extracted_at, raw_price_text: extraction.fields?.raw_price_text || "", raw_size_text: extraction.fields?.raw_size_text || "", retailer_name: extraction.retailer?.retailer_name || "", overall_confidence: extraction.overall_confidence, field_confidences: extraction.confidence || {}, extraction_methods: extraction.methods_used || [], warnings: extraction.warnings || [], location_evidence_text: extraction.location?.evidence || "" })
+      body: JSON.stringify({ ...values, confirm_classification: Boolean(form.elements.confirm_classification?.checked), idempotency_key: form.dataset.importKey, use_image_source: Boolean(form.elements.use_image_source?.checked), fetched_url: extraction.source_url, source_timestamp: extraction.extracted_at, raw_price_text: extraction.fields?.raw_price_text || "", raw_size_text: extraction.fields?.raw_size_text || "", retailer_name: extraction.retailer?.retailer_name || "", overall_confidence: extraction.overall_confidence, field_confidences: extraction.confidence || {}, extraction_methods: extraction.methods_used || [], warnings: extraction.warnings || [], location_evidence_text: extraction.location?.evidence || "" })
     });
     const approved = await fetchJson(`/api/admin/product-url-imports/${data.import_id}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm_location: confirmLocation, duplicate_decision: duplicateDecision, existing_product_id: existingProductId }) });
     productUrlAnalysis = null;
