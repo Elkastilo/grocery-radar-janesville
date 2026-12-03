@@ -1,7 +1,7 @@
 "use strict";
 
 const { classifyMeat } = require("./meatClassification");
-const { frozenDessertType, snackProductIdentity } = require("./groceryCategory");
+const { frozenDessertType, snackProductIdentity, eggProductIdentity } = require("./groceryCategory");
 
 function facetLabel(value) {
   if (typeof value !== "string") return "";
@@ -150,7 +150,7 @@ function classifyDepartmentProduct(fields, department) {
   if(department==="dairy"&&(/^(?:refrigerated desserts?|refrigerated puddings?)$/.test(exactType)||/\brefrigerated pudding\b/.test(wholeTitle)))return result("Refrigerated Desserts",/\bpudding\b/.test(wholeTitle)?"Pudding":"");
   if(department==="prepared food"&&/\b(?:hummus|tzatziki|spinach artichoke dip|street corn dip)\b/.test(wholeTitle))return result("Dips & Spreads",/\bhummus\b/.test(wholeTitle)?"Hummus":/\btzatziki\b/.test(wholeTitle)?"Tzatziki":"Dip");
 
-  const identity=snackProductIdentity(fields);
+  const identity=snackProductIdentity(fields)||eggProductIdentity(fields);
   if(identity?.department===department) return identity.facets;
   if (department === "frozen") { const dessert=frozenDessertType(fields); if(dessert) return {animal:"",type:"Ice Cream & Desserts",cut:dessert}; }
   const key = department === "health / personal care" ? "personal care" : department;

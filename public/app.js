@@ -605,6 +605,7 @@ function escapeHtml(value) {
 }
 
 function titleCase(value) {
+  if (value === "dairy") return "Dairy & Eggs";
   return String(value || "")
     .split(/[\s_-]+/)
     .filter(Boolean)

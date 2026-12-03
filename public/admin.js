@@ -216,6 +216,7 @@ function escapeHtml(value) {
 }
 
 function titleCase(value) {
+  if (value === "dairy") return "Dairy & Eggs";
   return String(value || "")
     .split(/[\s_-]+/)
     .filter(Boolean)
@@ -604,7 +605,7 @@ async function refreshAdminAlerts(options = {}) {
 
 function optionRows(options, selected = "") {
   return options
-    .map((option) => `<option value="${escapeHtml(option)}" ${option === selected ? "selected" : ""}>${escapeHtml(option)}</option>`)
+    .map((option) => `<option value="${escapeHtml(option)}" ${option === selected ? "selected" : ""}>${escapeHtml(option === "dairy" ? "Dairy & Eggs" : option)}</option>`)
     .join("");
 }
 

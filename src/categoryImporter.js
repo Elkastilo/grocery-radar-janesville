@@ -9,7 +9,7 @@ const { extractAldiCollection, ALDI_FULL_COLLECTION_LIMIT } = require("./importe
 const { suggestCatalogFacets } = require("./catalogFacets");
 const { identifyForm, descriptionForm, validateProductForm } = require("./productFormValidation");
 const { CATEGORIES } = require("./validation");
-const { inferGroceryCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity } = require("./groceryCategory");
+const { inferGroceryCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity } = require("./groceryCategory");
 
 const MAX_CATEGORY_PRODUCTS = 50;
 const CATEGORY_PRODUCT_CHOICES = Object.freeze([10, 25, 50]);
@@ -258,7 +258,7 @@ function classificationEvidence(fields={},adapter) {
   if(adapter==="aldi"&&isAldiFrozenCollection(collection))return {department:"frozen",source:"dedicated_collection"};
   if(frozenDessertType(fields))return {department:"frozen",source:"frozen_product_identity"};
   const types=specificRetailerDepartments(fields);
-  const identity=snackProductIdentity(fields);
+  const identity=snackProductIdentity(fields)||eggProductIdentity(fields);
   const title=String(fields.name||"").normalize("NFKC").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ");
   // Whole sold-product phrases provide a second independent clue, even
   // when a retailer labels an item by an ingredient or promotion.

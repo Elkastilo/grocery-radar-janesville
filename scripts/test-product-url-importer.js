@@ -283,6 +283,31 @@ async function main() {
   assert.equal(classifyUrl("https://www.aldi.us/store/aldi/products/20989941-friendly-farms-1-milk-0-5-gal"), "product");
   assert.equal(classifyUrl("https://shopwoodmans.com/store/woodmans-food-markets/storefront"), "category");
   assert.equal(resolveAdapter("https://festivalfoods.net/specials/search/?page=2").adapter, "festival");
+
+  // Dairy & Eggs shares the stable dairy key, but retains specific product types.
+  const eggCases = [
+    ["Goldhen Large Grade A Eggs - 1 Dozen", "dairy", "Eggs", "Shell Eggs"],
+    ["Goldhen Cage-Free Brown Eggs 12 ct", "dairy", "Eggs", "Cage-Free Eggs"],
+    ["Goldhen Liquid Egg Whites 16 oz", "dairy", "Eggs", "Egg Whites"],
+    ["Liquid Egg Substitute", "dairy", "Eggs", "Egg Substitutes"],
+    ["Cadbury Creme Egg", "snacks", "Candy & Chocolate", "Chocolate"],
+    ["Wide Egg Noodles", "pantry", "Pasta & Noodles", ""],
+    ["Classic Egg Salad", "prepared food", "Salads", "Egg Salad"]
+  ];
+  const { eggProductIdentity } = require("../src/groceryCategory");
+  const { catalogClassification } = require("../src/categoryImporter");
+  for (const [name, department, type, cut] of eggCases) {
+    assert.deepEqual(eggProductIdentity({name}), {department, facets:{animal:"",type,cut}});
+    const classified = catalogClassification({name}, "aldi");
+    assert.equal(classified.catalog_category, department, name);
+    assert.equal(classified.catalog_facets?.type, type, name);
+  }
+  assert.equal(catalogClassification({name:"Frozen Egg Breakfast Sandwich",collection_context:"rc-frozen-foods"}, "aldi").catalog_category,"frozen");
+  assert.equal(eggProductIdentity({name:"Powdered Egg Whites"}),null);
+  assert.equal(eggProductIdentity({name:"Countryside Creamery Salted Butter Quarters"}),null);
+  const adminEggLabel = fs.readFileSync(path.join(__dirname,"..","public","admin.js"),"utf8");
+  assert.ok(adminEggLabel.includes('option === "dairy" ? "Dairy & Eggs" : option'));
+
   const matrix = supportMatrix();
   assert.equal(matrix.find((entry) => entry.retailer === "walmart").store_price, STATUS.SUPPORTED);
   assert.equal(matrix.find((entry) => entry.retailer === "target").category, STATUS.UNAVAILABLE);
