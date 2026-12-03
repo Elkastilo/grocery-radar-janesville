@@ -9855,7 +9855,7 @@ app.get("/api/product-images/:id/file", asyncRoute(async (request, response) => 
 async function priceHistoryForProduct(product) {
   if (!product?.id) return { sufficient_history: false, observation_count: 0, minimum_observations: DEAL_HISTORY_MIN_OBSERVATIONS, message: "Not enough price history yet" };
   const since = new Date(Date.now() - DEAL_HISTORY_WINDOW_DAYS * 86400000).toISOString();
-  const rows = await all(`SELECT pr.*, stores.name AS store_name FROM price_reports pr JOIN stores ON stores.id=pr.store_id JOIN users ON users.id=pr.user_id WHERE pr.product_id = ? AND pr.status IN ('approved','expired') AND stores.active=1 AND COALESCE(users.account_status,'active') NOT IN ('suspended','banned','deleted','deactivated') AND COALESCE(pr.dispute_count,0)=0 AND datetime(COALESCE(NULLIF(pr.source_date,''), NULLIF(pr.reviewed_at,''), pr.submitted_at)) >= datetime(?) ORDER BY datetime(COALESCE(NULLIF(pr.source_date,''), NULLIF(pr.reviewed_at,''), pr.submitted_at)) ASC`, [product.id, since]);
+  const rows = await all(`SELECT pr.*, stores.name AS store_name FROM price_reports pr JOIN stores ON stores.id=pr.store_id JOIN users ON users.id=pr.user_id WHERE pr.product_id = ? AND pr.status IN ('approved','expired') AND stores.active=1 AND lower(trim(stores.city))='janesville' AND lower(trim(stores.state)) IN ('wi','wisconsin') AND ((COALESCE(pr.proof_type,'')!='store_page' AND NULLIF(pr.source_url,'') IS NULL) OR pr.location_verification_status IN ('verified_exact_store','verified_market')) AND COALESCE(users.account_status,'active') NOT IN ('suspended','banned','deleted','deactivated') AND COALESCE(pr.dispute_count,0)=0 AND datetime(COALESCE(NULLIF(pr.source_date,''), NULLIF(pr.reviewed_at,''), pr.submitted_at)) >= datetime(?) ORDER BY datetime(COALESCE(NULLIF(pr.source_date,''), NULLIF(pr.reviewed_at,''), pr.submitted_at)) ASC`, [product.id, since]);
   const targetSize = String(product.default_size_text || "").trim().toLowerCase();
   const basis = row => String(row.comparison_unit || row.unit || "").toLowerCase();
   const distinctUnits = [...new Set(rows.map(basis).filter(Boolean))];
@@ -9866,7 +9866,7 @@ async function priceHistoryForProduct(product) {
     if (["each","package"].includes(unit) && (!targetSize || !size || size!==targetSize)) return false;
     // Conditional offers must never be confused with ordinary prices.
     if (!["regular","sale","weekly_ad","markdown"].includes(normalizePriceType(row.price_type)) || (row.promotion_conditions && String(row.promotion_conditions).trim())) return false;
-    const value=Number(row.comparison_price ?? row.price);
+    const value=Number(row.comparison_price ?? row.unit_price ?? row.price);
     return Number.isFinite(value) && value>0;
   };
   const comparable = rows.filter(isComparable);
@@ -9874,25 +9874,35 @@ async function priceHistoryForProduct(product) {
   const seen = new Set();
   for (const row of comparable) {
     const observedDate = dateInputValue(row.source_date || row.reviewed_at || row.submitted_at);
-    const value = Number(row.comparison_price ?? row.price);
+    const value = Number(row.comparison_price ?? row.unit_price ?? row.price);
     const key = `${observedDate}:${row.store_id}:${value}`;
     if (!observedDate || seen.has(key)) continue;
     seen.add(key);
     observations.push({ date: observedDate, price: value, store_id: row.store_id, store_name: row.store_name, price_type: normalizePriceType(row.price_type), conditions: row.promotion_conditions || row.display_offer_text || "" });
   }
-  const distinctDates = new Set(observations.map((item) => item.date)).size;
+  const grouped=new Map();
+  for(const observation of observations){
+    if(!grouped.has(observation.date)) grouped.set(observation.date,[]);
+    grouped.get(observation.date).push(observation.price);
+  }
+  const dailyPoints=[...grouped.entries()].map(([date,prices])=>{
+    prices.sort((a,b)=>a-b);
+    const middle=Math.floor(prices.length/2);
+    return {date,price:prices.length%2?prices[middle]:(prices[middle-1]+prices[middle])/2,count:prices.length,low:prices[0],high:prices.at(-1)};
+  }).sort((a,b)=>a.date.localeCompare(b.date));
+  const distinctDates = dailyPoints.length;
   if (observations.length < DEAL_HISTORY_MIN_OBSERVATIONS || distinctDates < 3) return { sufficient_history: false, observation_count: observations.length, distinct_date_count: distinctDates, minimum_observations: DEAL_HISTORY_MIN_OBSERVATIONS, window_days: DEAL_HISTORY_WINDOW_DAYS, message: "Not enough price history yet" };
   const values = observations.map((item) => item.price).sort((a, b) => a - b);
   const middle = Math.floor(values.length / 2);
   const typical = values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
   const currentRows = await all(`SELECT pr.* FROM price_reports pr JOIN stores ON stores.id=pr.store_id JOIN users ON users.id=pr.user_id WHERE pr.product_id=? AND ${publicPriceEligibilitySql("pr")} AND stores.active=1 AND COALESCE(users.account_status,'active') NOT IN ('suspended','banned','deleted','deactivated') AND COALESCE(pr.dispute_count,0)=0`,[product.id]);
-  const currentValues=currentRows.filter(isComparable).map(row=>Number(row.comparison_price??row.price));
+  const currentValues=currentRows.filter(isComparable).map(row=>Number(row.comparison_price??row.unit_price??row.price));
   const currentValue=currentValues.length?Math.min(...currentValues):null;
   const differencePercent = currentValue == null || !typical ? null : Number((((currentValue - typical) / typical) * 100).toFixed(1));
   let label = currentValue==null ? "No current comparable price" : "Near recent typical price";
   if (differencePercent != null && differencePercent <= -5) label = currentValue <= values[0] ? "Lowest recently observed" : "Below recent typical price";
   else if (differencePercent != null && differencePercent >= 5) label = "Above recent typical price";
-  return { sufficient_history: true, observation_count: observations.length, distinct_date_count: distinctDates, window_days: DEAL_HISTORY_WINDOW_DAYS, recent_typical_price: Number(typical.toFixed(2)), current_price: currentValue, difference_percent: differencePercent, recent_low: values[0], recent_high: values.at(-1), label, observations: observations.slice(-24), comparability: { unit: targetUnit || "report unit", size_text: targetSize || "compatible report size" } };
+  return { sufficient_history: true, observation_count: observations.length, distinct_date_count: distinctDates, window_days: DEAL_HISTORY_WINDOW_DAYS, recent_typical_price: Number(typical.toFixed(2)), current_price: currentValue, difference_percent: differencePercent, recent_low: values[0], recent_high: values.at(-1), label, daily_points: dailyPoints, observations: observations.slice(-200), observation_list_truncated: observations.length>200, comparability: { unit: targetUnit || "report unit", size_text: targetSize || "compatible report size" } };
 }
 
 function arenaDateWindow(value = "week") {
