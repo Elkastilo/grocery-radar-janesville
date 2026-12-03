@@ -8,7 +8,7 @@ const { extractFestivalListing } = require("./importers/festival");
 const { extractAldiCollection, ALDI_FULL_COLLECTION_LIMIT } = require("./importers/aldi");
 const { suggestCatalogFacets } = require("./catalogFacets");
 const { CATEGORIES } = require("./validation");
-const { inferGroceryCategory, frozenDessertType, isAldiFrozenCollection } = require("./groceryCategory");
+const { inferGroceryCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity } = require("./groceryCategory");
 
 const MAX_CATEGORY_PRODUCTS = 50;
 const CATEGORY_PRODUCT_CHOICES = Object.freeze([10, 25, 50]);
@@ -210,6 +210,11 @@ function importedProductCategory(fields = {}, adapter) {
   const collection = String(fields.collection_context || "").toLowerCase();
   if (adapter === "aldi" && isAldiFrozenCollection(collection)) return "frozen";
   if (frozenDessertType(fields)) return "frozen";
+  // The retailer snack collection is mixed: explicit product identity outranks broad merchandising labels.
+  if (adapter === "aldi" && /^rc-(?:all-snacks-candy|snacks-candy(?:-all)?|more-snacks(?:-[a-z0-9]+)*)(?:-\d+)?$/.test(collection)) {
+    const identity=snackProductIdentity(fields);
+    if(identity) return identity.department;
+  }
   for (const value of [fields.department, ...String(fields.category || "").split(/\s*[>›|]\s*/)]) {
     const category = categoryFromRetailerLabel(value);
     if (category) return category;
