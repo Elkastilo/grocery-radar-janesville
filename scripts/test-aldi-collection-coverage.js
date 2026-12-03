@@ -1,0 +1,36 @@
+"use strict";
+const assert=require("node:assert/strict");
+const {fetchAldiFullCollection,extractAldiCollection}=require("../src/importers/aldi");
+const {extractCategory}=require("../src/categoryImporter");
+const {frozenDessertType}=require("../src/groceryCategory");
+const url="https://www.aldi.us/store/aldi/collections/rc-more-ice-cream-14321";
+const item=(id,name="Fixture product "+id)=>({productId:String(id),name,size:"6 oz",price:{viewSection:{itemCard:{priceString:"$3.29"}}}});
+const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean))=>({data:{collectionProducts:{items,hasMore,itemIds}}});
+(async()=>{
+ const items=Array.from({length:83},(_,i)=>item(i+1));
+ const calls=[];
+ const data=await fetchAldiFullCollection(async n=>{calls.push(n);return reply(items.slice(0,n),n<83,items.map(i=>i.productId))},url);
+ assert.deepEqual(calls,[50,100]);assert.equal(data.__aldiCoverage.complete,true);
+ assert.equal(extractAldiCollection(data,url,500).products.length,83);
+ const stuck=await fetchAldiFullCollection(async()=>reply(items.slice(0,19),true,items.map(i=>i.productId)),url);
+ assert.equal(stuck.__aldiCoverage.complete,false);assert.equal(stuck.__aldiCoverage.missing_id_count,64);assert.equal(stuck.__aldiCoverage.stop_reason,"retailer_window_not_expanding");
+ const mismatch=await fetchAldiFullCollection(async()=>reply(items.slice(0,19),false,items.map(i=>i.productId)),url);
+ assert.equal(mismatch.__aldiCoverage.complete,false);
+ const capped=await fetchAldiFullCollection(async n=>reply(Array.from({length:n},(_,i)=>item(i+1)),true),url,{limit:100});
+ assert.equal(capped.__aldiCoverage.complete,false);assert.equal(capped.__aldiCoverage.stop_reason,"safety_limit");
+ let attempts=0;const failure=await fetchAldiFullCollection(async()=>{if(attempts++)throw new Error("retailer stopped");return reply(items.slice(0,19),true)},url);
+ assert.equal(failure.__aldiCoverage.complete,false);assert.equal(failure.__aldiCoverage.stop_reason,"retailer_request_failed");
+ const duplicates=extractAldiCollection(reply([items[0],items[0],null,items[1],items[2]],false),url,3);
+ assert.equal(duplicates.products.length,3);assert.equal(duplicates.coverage.unparseable_count,1);assert.equal(duplicates.coverage.duplicate_count,1);
+ assert.equal(duplicates.coverage.complete,false);
+ const unknown=extractAldiCollection(reply(items.slice(0,19),undefined),url,50);
+ assert.equal(unknown.coverage.complete,false);
+ const named=[["Sundae Shoppe Strawberry Fruit Bars - 6 count","Frozen Fruit Bars"],["ALDI Mango Purely Fruit Bars - 5 Bars","Frozen Fruit Bars"],["M&M's Vanilla Cookie Sandwiches","Ice Cream Sandwiches"],["Sundae Shoppe Triple Chocolate Gelato","Gelato"],["Sundae Shoppe Strawberry Flavor Ice Cream Crunch Bars","Ice Cream Bars"]];
+ const listing=extractCategory("<title>More Ice Cream</title>",url,[{id:1,name:"ALDI Janesville",city:"Janesville",state:"WI"}],500,{aldiCollection:reply(named.map(([name],i)=>item(i+1,name)),false),aldiContext:{postalCode:"53546",city:"Janesville",source:"configured_janesville"}});
+ assert.equal(listing.products.length,5);
+ for(const [i,[name,cut]] of named.entries()){assert.equal(listing.products[i].fields.catalog_category,"frozen",name);assert.equal(listing.products[i].fields.catalog_facets.type,"Ice Cream & Desserts",name);assert.equal(listing.products[i].fields.catalog_facets.cut,cut,name);}
+ assert.equal(frozenDessertType({name:"Strawberry Fruit Bars",department:"Snacks"}),"");
+ assert.equal(frozenDessertType({name:"Vanilla Cookie Sandwiches",department:"Snacks"}),"");
+ assert.equal(frozenDessertType({name:"Fresh Strawberries",collection_context:"rc-more-ice-cream-14321"}),"");
+ console.log("ALDI full collection coverage, bounded retries, missing IDs, duplicate diagnostics, and frozen dessert classification tests passed.");
+})().catch(e=>{console.error(e);process.exitCode=1});

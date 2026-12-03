@@ -5,10 +5,10 @@ const { extractWalmartCategory, parseWalmartStoreUrl, mergeWalmartStorePrices } 
 const { resolveAdapter } = require("./importers/registry");
 const { extractGenericListing } = require("./importers/generic");
 const { extractFestivalListing } = require("./importers/festival");
-const { extractAldiCollection } = require("./importers/aldi");
+const { extractAldiCollection, ALDI_FULL_COLLECTION_LIMIT } = require("./importers/aldi");
 const { suggestCatalogFacets } = require("./catalogFacets");
 const { CATEGORIES } = require("./validation");
-const { inferGroceryCategory } = require("./groceryCategory");
+const { inferGroceryCategory, frozenDessertType } = require("./groceryCategory");
 
 const MAX_CATEGORY_PRODUCTS = 50;
 const CATEGORY_PRODUCT_CHOICES = Object.freeze([10, 25, 50]);
@@ -204,6 +204,7 @@ function categoryFromRetailerLabel(value) {
 }
 
 function importedProductCategory(fields = {}, adapter) {
+  if (frozenDessertType(fields)) return "frozen";
   for (const value of [fields.department, ...String(fields.category || "").split(/\s*[>›|]\s*/)]) {
     const category = categoryFromRetailerLabel(value);
     if (category) return category;
@@ -231,7 +232,7 @@ function catalogClassification(fields, adapter) {
 
 function extractCategory(htmlInput, pageUrl, stores = [], requestedMax = 25, options = {}) {
   const html = String(htmlInput || "");
-  const maxProducts = CATEGORY_PRODUCT_CHOICES.includes(Number(requestedMax)) ? Number(requestedMax) : 25;
+  const maxProducts = Number(requestedMax) === ALDI_FULL_COLLECTION_LIMIT && resolveAdapter(pageUrl).adapter === "aldi" ? ALDI_FULL_COLLECTION_LIMIT : CATEGORY_PRODUCT_CHOICES.includes(Number(requestedMax)) ? Number(requestedMax) : 25;
   const deadline = Date.now() + CATEGORY_PARSE_TIMEOUT_MS;
   const warnings = [];
   const context = { pageUrl, maxProducts, deadline, timeoutError: () => new CategoryImportError("CATEGORY_PARSE_TIMEOUT", "Category page parsing exceeded the safety time limit."), aldiCollection: options.aldiCollection, aldiContext: options.aldiContext || options.aldiCollection?.__aldiContext };
@@ -239,10 +240,13 @@ function extractCategory(htmlInput, pageUrl, stores = [], requestedMax = 25, opt
   const resolution = resolveAdapter(pageUrl);
   const adapter = resolution.adapter;
   let products = [];
+  let collectionCoverage = null;
   if (adapter === "walmart") {
     products = extractWalmartCategory(values, context);
   } else if (adapter === "aldi" && context.aldiCollection) {
-    products = extractAldiCollection(context.aldiCollection, pageUrl, maxProducts).products;
+    const extracted = extractAldiCollection(context.aldiCollection, pageUrl, maxProducts);
+    products = extracted.products;
+    collectionCoverage = context.aldiCollection.__aldiCoverage || {...extracted.coverage,request_count:1,scope:"limited",requested_limit:maxProducts,stop_reason:"single_request"};
   } else if (adapter === "festival") {
     products = extractFestivalListing(html, context);
   } else {
@@ -275,14 +279,22 @@ function extractCategory(htmlInput, pageUrl, stores = [], requestedMax = 25, opt
     const price = parsePrice(item.fields?.price);
     const priceSource = walmartStore && price !== null ? { type: "retailer_store_page", url: pageUrl, retailer_store_id: walmartStore.retailer_store_id, retailer_store_slug: walmartStore.retailer_store_slug, retrieved_at: new Date().toISOString(), location_confirmation_method: "retailer_store_page" } : null;
     const readiness = productImportReadiness(item.fields, { storeId: retailer.store_id, retailerRecognized: retailer.recognized, categorySourceUrl: pageUrl, locationConfirmable: location.confidence === "confirmed_janesville" || location.confidence === "confirmed_store_source" });
-    return { ...item, fields: catalogClassification(item.fields, adapter), category_relevance: item.category_relevance || "medium", selected_by_default: item.selected_by_default !== false && item.category_relevance !== "low", retailer, location, price_source: priceSource || item.price_source, warnings: [...new Set([...(item.warnings || []), ...readiness.warnings])], readiness };
+    return { ...item, fields: catalogClassification({...item.fields, collection_context: adapter === "aldi" ? new URL(pageUrl).pathname.split("/").pop() : ""}, adapter), category_relevance: item.category_relevance || "medium", selected_by_default: item.selected_by_default !== false && item.category_relevance !== "low", retailer, location, price_source: priceSource || item.price_source, warnings: [...new Set([...(item.warnings || []), ...readiness.warnings])], readiness };
   });
   const paginationLikely = /(?:[?&](?:page|p)=\d+|rel=["']next["']|pagination|load more|next page)/i.test(html);
-  if (paginationLikely) warnings.push("Additional products may exist on other pages. Only the supplied page was analyzed.");
-  if (products.length >= maxProducts) warnings.push(`Detection stopped at the selected ${maxProducts}-product limit.`);
+  if (collectionCoverage) {
+    if (!collectionCoverage.complete) warnings.push("ALDI collection coverage is incomplete or unverified. Additional products may exist. Do not treat these results as the entire collection.");
+    if (collectionCoverage.missing_id_count) warnings.push(`ALDI listed ${collectionCoverage.missing_id_count} product IDs without matching returned product records.`);
+    if (collectionCoverage.unparseable_count) warnings.push(`${collectionCoverage.unparseable_count} retailer records lacked a usable product name or identity.`);
+    if (collectionCoverage.omitted_count) warnings.push(`${collectionCoverage.omitted_count} unique returned products exceeded the selected limit.`);
+    if (collectionCoverage.duplicate_count) warnings.push(`${collectionCoverage.duplicate_count} repeated retailer product IDs were removed.`);
+  } else {
+    if (paginationLikely) warnings.push("Additional products may exist on other pages. Only the supplied page was analyzed.");
+    if (products.length >= maxProducts) warnings.push(`Detection stopped at the selected ${maxProducts}-product limit.`);
+  }
   if (!products.length) warnings.push("No safely parseable product listing items were detected.");
   const pricedCount = products.filter((item) => parsePrice(item.fields?.price) !== null).length;
-  return { url_type: products.length ? "category" : "unsupported", page_type: resolution.page_type, source_type: walmartStore ? "walmart_store_category" : resolution.page_type === "search" ? "search" : "category", walmart_store: walmartStore, source_url: pageUrl, extracted_at: new Date().toISOString(), category_title: pageTitle(html), adapter, adapter_label: resolution.retailer?.label || "Generic structured data", capabilities: resolution.retailer?.capabilities || null, retailer, location, products: products.slice(0, maxProducts), detected_count: Math.min(products.length, maxProducts), priced_count: Math.min(pricedCount, maxProducts), max_products: maxProducts, pagination_likely: paginationLikely, warnings };
+  return { url_type: products.length ? "category" : "unsupported", page_type: resolution.page_type, source_type: walmartStore ? "walmart_store_category" : resolution.page_type === "search" ? "search" : "category", walmart_store: walmartStore, source_url: pageUrl, extracted_at: new Date().toISOString(), category_title: pageTitle(html), adapter, adapter_label: resolution.retailer?.label || "Generic structured data", capabilities: resolution.retailer?.capabilities || null, retailer, location, products: products.slice(0, maxProducts), detected_count: Math.min(products.length, maxProducts), priced_count: Math.min(pricedCount, maxProducts), max_products: maxProducts, pagination_likely: collectionCoverage ? !collectionCoverage.complete : paginationLikely, collection_coverage: collectionCoverage, warnings };
 }
 
 function mergeWalmartStoreAnalysis(discovery, storeAnalysis, expectedStore) {
