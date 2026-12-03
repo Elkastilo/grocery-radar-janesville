@@ -162,6 +162,16 @@ async function integrationTests() {
 
     const login = await fetch(`${app.baseUrl}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "juricbu@gmail.com", password: "ArenaOwner123!" }) }); assert.equal(login.status, 200);
     const cookie = login.headers.get("set-cookie").split(";")[0]; const adminPost = (url, body) => fetch(`${app.baseUrl}${url}`, { method: "POST", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(body) });
+    const anonymousAudit=await fetch(`${app.baseUrl}/api/admin/operations/catalog-audit`);
+    assert.ok([401,403].includes(anonymousAudit.status),"Catalog audit must require staff authorization.");
+    const auditResponse=await fetch(`${app.baseUrl}/api/admin/operations/catalog-audit`,{headers:{cookie}});
+    assert.equal(auditResponse.status,200);
+    const audit=await auditResponse.json();
+    assert.equal(audit.read_only,true);
+    assert.ok(audit.totals.active_products>=35);
+    assert.ok(audit.reports.unverified_online_location.count>=1);
+    assert.ok(audit.reports.evidence_gap.count>=1);
+    assert.ok(audit.reports.not_publicly_eligible.count>=1);
     const settings = await adminPost("/api/admin/price-arena/settings", { minimum_broad_products: 20, minimum_broad_categories: 3, no_clear_leader_margin: 1, history_window_days: 30 }); assert.equal(settings.status, 200);
     const familyResponse = await adminPost("/api/admin/product-families", { display_name: "Zero-Sugar Cola", category: "drinks", key_attributes: { zero_sugar: true } }); assert.ok([200,201].includes(familyResponse.status)); const family = (await familyResponse.json()).family;
     assert.equal((await adminPost(`/api/admin/product-families/${family.id}/members`, { product_id: sourceProduct, attributes: { zero_sugar: true } })).status, 200);
@@ -179,6 +189,37 @@ async function integrationTests() {
     const clientSource = fs.readFileSync(path.join(ROOT, "client/src/App.jsx"), "utf8"); assert.match(clientSource, /Savings across every store/); assert.match(clientSource, /saved on this device/); assert.match(clientSource, /Different products are clearly labeled/);
     assert.match(clientSource, /money\(match\.line_total\)/, "The Shopping plan must render the server-calculated shopper line total.");
     assert.match(clientSource, /<ProductImage item=\{match\.report\}/, "Shopping Plan rows must render the canonical shopper product image component.");
+    if(process.env.SHOPPER_BROWSER_AUDIT==="1"){
+      const {chromium}=require("playwright");
+      const browser=await chromium.launch({headless:true});
+      const screenshotDir=path.join(ROOT,"audit-screenshots");fs.mkdirSync(screenshotDir,{recursive:true});
+      try{
+        for(const viewport of [{width:390,height:844},{width:768,height:1024},{width:1440,height:900}]){
+          const page=await browser.newPage({viewport});
+          const errors=[];
+          page.on("pageerror",error=>errors.push(error.message));
+          page.on("response",response=>{if(response.url().startsWith(app.baseUrl+"/api/")&&response.status()>=500)errors.push(response.status()+" "+response.url())});
+          const routes=["/","/products","/products/"+blackberries.lastID,"/stores","/stores/"+storeIds[0],"/savings","/savings/price-drops","/savings/showdown","/savings/categories","/my-list"];
+          for(const route of routes){
+            const response=await page.goto(app.baseUrl+route,{waitUntil:"domcontentloaded"});
+            assert.equal(response.status(),200,route);
+            await page.waitForFunction(()=>document.querySelector("#root")?.innerText.trim().length>60);
+            await page.waitForTimeout(350);
+            await page.screenshot({path:path.join(screenshotDir,viewport.width+"-"+(route.replaceAll("/","-")||"home")+".png"),fullPage:true});
+            const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
+            assert.ok(overflow<=2,route+" at "+viewport.width+"px overflows by "+overflow+"px");
+          }
+          await page.goto(app.baseUrl+"/products/"+blackberries.lastID);
+          await page.getByRole("button",{name:"Add to My List",exact:true}).click();
+          await page.goto(app.baseUrl+"/my-list");
+          await page.getByText("Fresh Blackberries, 6 oz Container",{exact:true}).first().waitFor();
+          await page.getByText("$3.17",{exact:true}).first().waitFor();
+          assert.deepEqual(errors,[],"Browser runtime/API errors at "+viewport.width+"px");
+          await page.close();
+        }
+      }finally{await browser.close();}
+    }
+
   } finally { await stopServer(app); }
 }
 
