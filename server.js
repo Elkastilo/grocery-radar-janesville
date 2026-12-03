@@ -20,7 +20,7 @@ const { findDuplicateCandidates, createDuplicateMatcher, parsePrice, normalizeRe
 const { MAX_CATEGORY_PRODUCTS, CATEGORY_PRODUCT_CHOICES, CATEGORY_ENRICHMENT_MAX_REQUESTS, CATEGORY_ENRICHMENT_CONCURRENCY, CategoryImportError, categoryUrlHint, productImportReadiness, mergeCategoryProductDetails, enrichCategoryAnalysis, analyzePage, mergeWalmartStoreAnalysis } = require("./src/categoryImporter");
 const { groceryStoreRetailerMetadata, walmartDepartmentForSource, walmartStoreDepartmentUrl } = require("./src/retailerStores");
 const { parseWalmartStoreUrl } = require("./src/importers/walmart");
-const { resolveAdapter, supportMatrix } = require("./src/importers/registry");
+const { resolveAdapter, supportMatrix, retailerImportBlock } = require("./src/importers/registry");
 const { aldiCollectionRequest, fetchAldiFullCollection, aldiItemsRequest, ALDI_FULL_COLLECTION_LIMIT } = require("./src/importers/aldi");
 let tesseract = null;
 let sharp = null;
@@ -18270,6 +18270,8 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
   }
 
   try {
+    const sourceBlock = retailerImportBlock(requestedUrl);
+    if (sourceBlock) { response.status(422).json(sourceBlock); return; }
     const requestedResolution = resolveAdapter(requestedUrl);
     if (!requestedResolution.retailer) { response.status(400).json({ error: "Unsupported retailer. Use a supported retailer product, category, or search URL.", code: "UNSUPPORTED_RETAILER" }); return; }
     const stores = await all("SELECT id, name, address, city, state FROM stores WHERE active = 1 ORDER BY name");

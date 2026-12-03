@@ -11,7 +11,7 @@ const { safeRemoteFetch, safeCategoryRemoteFetch, safeRemoteBufferFetch, CATEGOR
 const { CATEGORY_ENRICHMENT_MAX_REQUESTS, CATEGORY_ENRICHMENT_CONCURRENCY, categoryUrlHint, productImportReadiness, mergeCategoryProductDetails, enrichCategoryAnalysis, extractCategory, analyzePage, mergeWalmartStoreAnalysis } = require("../src/categoryImporter");
 const { parseWalmartStoreUrl, exactWalmartProductMatch } = require("../src/importers/walmart");
 const { collectionContext, aldiCollectionRequest, extractAldiCollection } = require("../src/importers/aldi");
-const { STATUS, retailerDefinition, classifyUrl, resolveAdapter, supportMatrix } = require("../src/importers/registry");
+const { STATUS, retailerDefinition, classifyUrl, resolveAdapter, supportMatrix, retailerImportBlock } = require("../src/importers/registry");
 const { groceryStoreRetailerMetadata, walmartDepartmentForSource, walmartStoreDepartmentUrl } = require("../src/retailerStores");
 const { REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_MAX_DIMENSION, REMOTE_IMAGE_MAX_PIXELS, IMAGE_CONCURRENCY, RemoteImageError, magicType, sanitizeImageBuffer, fetchAndSanitizeRemoteImage, createProductImagePreviewHandler, storeSanitizedRemoteImage } = require("../src/remoteProductImage");
 
@@ -282,7 +282,15 @@ async function main() {
   assert.equal(classifyUrl("https://www.aldi.us/products/dairy-eggs/milk-milk-substitutes/detail/ps/p/friendly-farms-whole-milk-one-half-gallon/"), "product");
   assert.equal(classifyUrl("https://www.aldi.us/store/aldi/products/20989941-friendly-farms-1-milk-0-5-gal"), "product");
   assert.equal(classifyUrl("https://shopwoodmans.com/store/woodmans-food-markets/storefront"), "category");
-  assert.equal(resolveAdapter("https://festivalfoods.net/specials/search/?page=2").adapter, "festival");
+  assert.equal(resolveAdapter("https://festivalfoods.net/specials/search/?page=2").retailer, null);
+  assert.equal(retailerImportBlock("https://cart.festivalfoods.net/dept/?page=2").code, "WRONG_FESTIVAL_RETAILER");
+  assert.equal(resolveAdapter("https://shop.festfoods.com/store/festival-foods/storefront").retailer.id, "festival");
+  assert.equal(classifyUrl("https://shop.festfoods.com/store/festival-foods/storefront"), "category");
+  assert.equal(classifyUrl("https://shop.festfoods.com/store/festival-foods/products/123-example"), "product");
+  assert.equal(classifyUrl("https://shop.festfoods.com/store/festival-foods/collections/example"), "category");
+  assert.equal(retailerImportBlock("https://shop.festfoods.com/store/festival-foods/storefront").code, "FESTIVAL_AUTHORIZED_SOURCE_REQUIRED");
+  assert.equal(retailerImportBlock("https://www.aldi.us/store/aldi/collections/example"), null);
+  assert.equal(retailerDefinition("https://festfoods.com.example.org"), null);
   const matrix = supportMatrix();
   assert.equal(matrix.find((entry) => entry.retailer === "walmart").store_price, STATUS.SUPPORTED);
   assert.equal(matrix.find((entry) => entry.retailer === "target").category, STATUS.UNAVAILABLE);
@@ -294,15 +302,13 @@ async function main() {
   assert.equal(hyvee.fields.gtin, "0075450097010");
   assert.equal(hyvee.retailer.retailer, "hyvee");
 
-  const festival = analyzePage(fixture("festival-listing.html"), "https://cart.festivalfoods.net/dept/?page=2", [...stores, { id: 5, name: "Festival Foods Janesville", city: "Janesville", state: "WI" }], { maxProducts: 10 });
-  assert.equal(festival.url_type, "category");
-  assert.equal(festival.adapter, "festival");
-  assert.equal(festival.page_type, "category");
-  assert.equal(festival.products.length, 2);
-  assert.equal(festival.products[0].fields.sku, "64575");
-  assert.equal(festival.products[0].fields.price, 4.49);
-  assert.equal(festival.products[0].fields.sell_unit, "each");
-  assert.equal(festival.products[1].fields.raw_size_text, "16 oz");
+  const festivalStores = [...stores, { id: 5, name: "Festival Foods Janesville", city: "Janesville", state: "WI" }];
+  assert.equal(detectRetailer("https://cart.festivalfoods.net/view/64575", "Festival Foods", festivalStores).store_id, null, "Minnesota products must never match the Janesville store.");
+  assert.equal(detectRetailer("https://shop.festfoods.com/store/festival-foods/products/123-example", "", festivalStores).store_id, 5);
+  assert.equal(matrix.find((entry) => entry.retailer === "festival").pagination, STATUS.UNAVAILABLE);
+  const festivalServerSource = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const routeSource = festivalServerSource.slice(festivalServerSource.indexOf('app.post("/api/admin/product-url-imports/analyze"'));
+  assert.ok(routeSource.indexOf("retailerImportBlock(requestedUrl)") >= 0 && routeSource.indexOf("retailerImportBlock(requestedUrl)") < routeSource.indexOf("await safeCategoryRemoteFetch(requestedUrl)"), "Festival source restrictions must be checked before network retrieval.");
 
   const itemList = analyzePage(fixture("generic-item-list.html"), "https://grocer.example.test/category/pantry?page=3", stores, { maxProducts: 10 });
   assert.equal(itemList.products.length, 1, "Generic fallback must accept explicit Schema.org Product entries and ignore unrelated ItemList things.");
