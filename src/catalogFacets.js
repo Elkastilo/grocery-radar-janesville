@@ -56,7 +56,7 @@ const rules = {
     ["Bananas", /\bbananas?\b/, []], ["Grapes", /\bgrapes?\b/, [["Red Grapes", /\bred grapes?\b/], ["Green Grapes", /\bgreen grapes?\b/]]],
     ["Melons", /\b(?:melons?|watermelons?|cantaloupes?|honeydew)\b/, [["Watermelon", /\bwatermelon\b/], ["Cantaloupe", /\bcantaloupe\b/]]],
     ["Tropical Fruit", /\b(?:mango\w*|pineapple\w*|kiwis?|papayas?|pomegranates?)\b/, []],
-    ["Stone Fruit", /\b(?:peaches|pears?|plums?|nectarines?|cherr(?:y|ies))\b/, []],
+    ["Stone Fruit & Pears", /\b(?:peaches|pears?|plums?|nectarines?|cherr(?:y|ies)(?!\s+tomatoes?))\b/, []],
     ["Avocados", /\bavocados?\b/, []], ["Tomatoes", /\btomatoes?\b/, [["Cherry Tomatoes", /\bcherry\b/], ["Roma Tomatoes", /\broma\b/], ["Grape Tomatoes", /\bgrape\b/]]],
     ["Leafy Greens", /\b(?:lettuce|spinach|kale|cabbage|salad greens|arugula|chard)\b/, [["Lettuce", /\blettuce\b/], ["Spinach", /\bspinach\b/], ["Kale", /\bkale\b/]]],
     ["Root Vegetables & Potatoes", /\b(?:potatoes?|carrots?|beets?|radishes?|turnips?|parsnips?)\b/, [["Sweet Potatoes", /\bsweet potatoes?\b/], ["Potatoes", /\bpotatoes?\b/], ["Carrots", /\bcarrots?\b/]]],
@@ -76,7 +76,7 @@ const rules = {
     ["Refrigerated Dough", /\b(?:dough|biscuits|crescent rolls)\b/, []]
   ],
   snacks: [
-    ["Chips", /\b(?:chips|crisps|cheese puffs?|cheese curls?)\b/, [["Tortilla Chips", /\btortilla\b/], ["Potato Chips", /\bpotato\b/], ["Corn Chips", /\bcorn\b/], ["Veggie Chips", /\b(?:veggie|vegetable)\b/], ["Cheese Puffs", /\bcheese (?:puffs?|curls?)\b/]]],
+    ["Chips", /\b(?:chips(?!\s+cookies?)|crisps|cheese puffs?|cheese curls?)\b/, [["Tortilla Chips", /\btortilla\b/], ["Potato Chips", /\bpotato\b/], ["Corn Chips", /\bcorn\b/], ["Veggie Chips", /\b(?:veggie|vegetable)\b/], ["Cheese Puffs", /\bcheese (?:puffs?|curls?)\b/]]],
     ["Crackers", /\bcrackers?\b/, []], ["Pretzels", /\bpretzels?\b/, []], ["Popcorn", /\bpopcorn\b/, []],
     ["Cookies", /\b(?:cookies?|wafers?)\b/, []], ["Snack Bars", /\b(?:granola|protein|cereal|snack|energy) bars?\b/, [["Granola Bars", /\bgranola\b/], ["Protein Bars", /\bprotein\b/]]],
     ["Candy & Chocolate", /\b(?:candy|candies|chocolate|gummies|gummy|peanut butter cups?)\b/, [["Chocolate", /\bchocolate\b/], ["Gummies", /\b(?:gummies|gummy)\b/]]],
@@ -99,7 +99,7 @@ const rules = {
     ["Drink Mixes", /\b(?:drink mix|powdered drink|hot cocoa|hot chocolate)\b/, []], ["Protein & Nutrition Drinks", /\b(?:protein shakes?|nutrition shakes?|meal replacement)\b/, []]
   ],
   "prepared food": [
-    ["Prepared Meals", /\b(?:meals?|entrees?|dinners?|meal kits?|pasta|lasagna|pizza)\b/, []], ["Sandwiches & Wraps", /\b(?:sandwiches?|wraps?|subs?)\b/, []],
+    ["Prepared Meals", /\b(?:meals?|entrees?|dinners?|meal kits?|pasta(?!\s+salad)|lasagna|pizza)\b/, []], ["Sandwiches & Wraps", /\b(?:sandwiches?|wraps?|subs?)\b/, []],
     ["Salads", /\bsalads?\b/, [["Potato Salad", /\bpotato\b/], ["Pasta Salad", /\bpasta\b/], ["Chicken Salad", /\bchicken\b/]]],
     ["Dips & Spreads", /\b(?:dips?|hummus|guacamole|salsa)\b/, []], ["Deli Meat & Cheese", /\b(?:deli meat|lunch meat|sliced ham|salami|deli cheese)\b/, []], ["Rotisserie Chicken", /\brotisserie\b/, []], ["Sushi", /\bsushi\b/, []], ["Soups", /\bsoup\b/, []]
   ],
