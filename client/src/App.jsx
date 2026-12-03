@@ -601,6 +601,7 @@ function ReportCard({ report, onOpenProduct, onAddToCart, compact = false }) {
           <div className="shrink-0 text-right">
             <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{report.sale_price ? 'Sale price' : 'Current price'}</p>
             <p className="text-2xl font-extrabold text-emerald-700">{report.price_label || money(report.price)}</p>
+            {report.filtered_unit_price != null ? <p className="text-sm font-bold text-emerald-800">{money(report.filtered_unit_price)} / {report.filtered_unit}</p> : null}
           </div>
         </div>
 
@@ -915,10 +916,15 @@ function SearchScreen({
         <label className="filter-select-label">Sort<select value={sortMode} onChange={(event) => setSortMode(event.target.value)} className="filter-select"><option value="cheapest_unit_price">Lowest price</option><option value="newest_report">Recently verified</option><option value="highest_confidence">Most trusted</option></select></label>
       </div>
       <div className="mt-3 grid gap-2 sm:grid-cols-3">
-        {[['brand','Brand','brands'],['size','Package size','sizes'],['claim','Product label claim','claims']].map(([key,label,list]) => <label key={key} className="filter-select-label">{label}<select className="filter-select" value={shopperFilters[key]} onChange={event=>setShopperFilters(old=>({...old,[key]:event.target.value}))}><option value="">Any</option>{[...new Set([...(searchData.catalog_filter_options?.[list]||[]),shopperFilters[key]].filter(Boolean))].map(value=><option key={value}>{value}</option>)}</select></label>)}
+        {[['brand','Brand','brands'],['size','Package size','sizes'],['claim','Product name / label claim','claims'],['verified_claim','Staff-checked label claim','verified_claims'],['allergen','Label declares allergen','allergens']].map(([key,label,list]) => <label key={key} className="filter-select-label">{label}<select className="filter-select" value={shopperFilters[key]} onChange={event=>setShopperFilters(old=>({...old,[key]:event.target.value}))}><option value="">Any</option>{[...new Set([...(searchData.catalog_filter_options?.[list]||[]),shopperFilters[key]].filter(Boolean))].map(value=><option key={value}>{value}</option>)}</select></label>)}
       </div>
-      <p className="mt-2 text-xs text-slate-600">Label claims are based on product names, not independently verified dietary or allergen information. Always check the package.</p>
-      <button type="button" className="mt-2 text-sm font-bold text-emerald-800 underline" onClick={()=>{setShopperFilters({brand:'',size:'',claim:''});setCatalogFilters({animal:'',type:'',cut:''});setActiveStoreId('');setPriceMode('')}}>Clear filters</button>
+      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+        <label className="filter-select-label">Comparable unit<select className="filter-select" value={shopperFilters.unit} onChange={event=>setShopperFilters(old=>({...old,unit:event.target.value,max_unit_price:''}))}><option value="">Any unit</option><option value="oz">Per ounce (weight)</option><option value="lb">Per pound</option></select></label>
+        {shopperFilters.unit ? <label className="filter-select-label">Maximum $ / {shopperFilters.unit}<input className="filter-select" type="number" min="0.01" step="0.01" value={shopperFilters.max_unit_price} onChange={event=>setShopperFilters(old=>({...old,max_unit_price:event.target.value}))} placeholder="Any amount"/></label>:null}
+        <label className="filter-select-label">Price freshness<select className="filter-select" value={shopperFilters.freshness} onChange={event=>setShopperFilters(old=>({...old,freshness:event.target.value}))}><option value="">All eligible prices</option><option value="current">Current</option><option value="aging">Aging — still eligible</option></select></label>
+      </div>
+      <p className="mt-2 text-xs text-slate-600">Name-based claims are not verified. Staff-checked claims and declared allergens require exact-package label evidence. Unknown allergens are not treated as absent; always check the package. Unit-price filters compare compatible weight units only.</p>
+      <button type="button" className="mt-2 text-sm font-bold text-emerald-800 underline" onClick={()=>{setShopperFilters({brand:'',size:'',claim:'',verified_claim:'',allergen:'',unit:'',max_unit_price:'',freshness:''});setCatalogFilters({animal:'',type:'',cut:''});setActiveStoreId('');setPriceMode('')}}>Clear filters</button>
       </div>
       </section>
 
@@ -986,9 +992,17 @@ function ProductDetailScreen({ detail, loading, error, openScreen, onBack, addTo
   const chartReports = priceHistory.sufficient_history ? (priceHistory.observations || []).slice(0, 12) : []
   const maxPrice = Math.max(...chartReports.map((report) => Number(report.price) || 0), 1)
   const brand = productBrand(product, cheapest)
+  const identity=product?.intelligence
   const nutritionRows = product ? [
     ['Brand', brand],
     ['UPC / barcode', product.upc || product.barcode],
+    ['Package', identity?.size],
+    ['Category', [identity?.category,identity?.product_type].filter(Boolean).join(' → ')],
+    ['Storage', identity?.storage ? identity.storage.value + (identity.storage.source === 'department_inference' ? ' (suggested)' : identity.storage.source === 'staff_verified_label' ? ' (label checked)' : ' (catalog record)') : ''],
+    ['Label claims', identity?.claims?.map(c=>c.label+(c.source==='staff_verified_label'?' (label checked)':' (name-based)')).join(', ')],
+    ['Label ingredients', identity?.evidence?.ingredients],
+    ['Label contains', identity?.evidence?.contains?.join(', ')],
+    ['Label may contain', identity?.evidence?.may_contain?.join(', ')],
     ['Ingredients', product.ingredients],
     ['Allergens', product.allergen_note],
     ['Nutrition', product.nutrition_summary || product.nutrition_label],
@@ -1074,6 +1088,7 @@ function ProductDetailScreen({ detail, loading, error, openScreen, onBack, addTo
                   More details like nutrition, ingredients, allergens, and barcodes can be added later.
                 </p>
               )}
+              {identity?.evidence ? <div className="mt-3 rounded-xl bg-white p-3 text-sm font-semibold text-slate-700"><p>Label evidence reviewed {shortDate(identity.evidence.verified_at)}.</p><a className="font-black text-emerald-800 underline" href={identity.evidence.source_url} target="_blank" rel="noopener noreferrer">View label evidence</a><p className="mt-2">Only observed label statements are shown. Missing allergens are not treated as absent. Always check the exact package.</p></div> : <p className="mt-3 text-sm text-slate-600">No staff-checked label evidence yet.</p>}
               {product.ingredient_info_url ? (
                 <a href={product.ingredient_info_url} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-2 rounded-full bg-white px-3 py-2 text-sm font-black text-emerald-800 ring-1 ring-emerald-100">
                   Ingredient info
@@ -2534,11 +2549,11 @@ function App() {
   const [activeFilter, setActiveFilter] = useState('cheapest')
   const [activeCategory, setCategoryState] = useState('')
   const [catalogFilters, setCatalogFilters] = useState({ animal: '', type: '', cut: '' })
-  const [shopperFilters, setShopperFilters] = useState({ brand: '', size: '', claim: '' })
+  const [shopperFilters, setShopperFilters] = useState({ brand: '', size: '', claim: '', verified_claim: '', allergen: '', unit: '', max_unit_price: '', freshness: '' })
   const setActiveCategory = useCallback((category) => {
     setCategoryState(category)
     setCatalogFilters({ animal: '', type: '', cut: '' })
-    setShopperFilters({ brand: '', size: '', claim: '' })
+    setShopperFilters({ brand: '', size: '', claim: '', verified_claim: '', allergen: '', unit: '', max_unit_price: '', freshness: '' })
   }, [])
   const [priceMode, setPriceMode] = useState('')
   const [activeStoreId, setActiveStoreId] = useState('')

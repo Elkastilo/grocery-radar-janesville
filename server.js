@@ -9,6 +9,8 @@ const bcrypt = require("bcrypt");
 const session = require("express-session");
 const multer = require("multer");
 const { cleanCatalogFacets, suggestCatalogFacets } = require("./src/catalogFacets");
+const { CLAIMS, ALLERGENS, productIntelligence, verifyAttributePayload, comparableWeightPrice, applyCategoryAlias } = require("./src/productIntelligence");
+let categoryAliases = [];
 const { classifyMeat } = require("./src/meatClassification");
 const { inferIntakeCategory } = require("./src/groceryCategory");
 const { securityHeaders } = require("./src/securityHeaders");
@@ -544,8 +546,8 @@ function publicCatalogFacets(row, name) {
   const saved = parseMetadataJson(row.product_attributes_json).import_classification;
   const existing = saved?.department === row.category ? cleanCatalogFacets(saved, row.category) : null;
   // New reviewed classifications are authoritative; legacy retailer labels are upgraded on read.
-  if (Number(saved?.version) >= 2 && existing) return existing;
-  return suggestCatalogFacets({ name }, row.category) || existing;
+  const facets = Number(saved?.version) >= 2 && existing ? existing : suggestCatalogFacets({ name }, row.category) || existing;
+  return applyCategoryAlias(facets,row.category,categoryAliases) || facets;
 }
 
 function pendingCatalogFacets(input, department) {
@@ -553,7 +555,7 @@ function pendingCatalogFacets(input, department) {
     animal: input.catalog_animal, type: input.catalog_type, cut: input.catalog_cut
   }, department);
   const inferred = suggestCatalogFacets({ name: input.name || input.item_name }, department);
-  const facets = supplied || inferred;
+  const facets = applyCategoryAlias(supplied || inferred,department,categoryAliases) || supplied || inferred;
   return facets ? JSON.stringify({ department, version: 2, ...facets }) : null;
 }
 
@@ -580,6 +582,7 @@ function formatReport(row) {
     username: row.username,
     category: row.category,
     catalog_facets: publicCatalogFacets(row, row.product_display_name || row.item_name),
+    intelligence: productIntelligence({...row,display_name:row.product_display_name || row.item_name},publicCatalogFacets(row,row.product_display_name || row.item_name)),
     meat_classification: row.category === "meat" ? publicCatalogFacets(row, row.product_display_name || row.item_name) : null,
     price: Number(row.price),
     price_label: row.display_offer_text || `$${Number(row.price).toFixed(2)}`,
@@ -1882,6 +1885,7 @@ function formatProduct(row) {
     description: row.description || "",
     generic_product_type: row.generic_product_type || "",
     product_attributes: parseMetadataJson(row.product_attributes_json),
+    intelligence: productIntelligence(row,publicCatalogFacets(row,row.display_name)),
     common_aliases: row.common_aliases || "",
     aliases: String(row.common_aliases || "")
       .split(",")
@@ -1958,6 +1962,7 @@ function formatPublicProduct(row) {
   const product = formatProduct(row);
 
   delete product.canonical_name;
+  if(product.product_attributes)delete product.product_attributes.verified_identity;
   delete product.common_aliases;
   delete product.admin_safety_note;
   delete product.admin_note;
@@ -9430,32 +9435,50 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   const facetKeys = ["animal", "type", "cut"];
   const wanted = Object.fromEntries(facetKeys.map(key => [key, cleanText(request.query["catalog_" + key], 56)]));
   const facetOptions = new Map();
-  const filterOptions = { brands: new Set(), sizes: new Set(), claims: new Set() };
+  const filterOptions = { brands: new Set(), sizes: new Set(), claims: new Set(), verified_claims: new Set(), allergens: new Set() };
   const brandWanted = cleanText(request.query.brand,100).toLowerCase();
   const sizeWanted = cleanText(request.query.size,80).toLowerCase();
   const claimWanted = cleanText(request.query.claim,40);
-  const productClaims = name => {
-    const value=String(name||"").toLowerCase().replace(/-/g," ");
-    return [["Gluten-free",/\bgluten free\b/],["Organic",/\borganic\b/],["Sugar-free",/\bsugar free\b/],["Lactose-free",/\blactose free\b/],["Vegan",/\bvegan\b/],["Plant-based",/\bplant based\b/],["Whole grain",/\bwhole grain\b/]].filter(([,pattern])=>pattern.test(value)).map(([label])=>label);
-  };
+  const verifiedWanted=cleanText(request.query.verified_claim,40);
+  const allergenWanted=cleanText(request.query.allergen,40);
+  const freshnessWanted=["current","aging"].includes(request.query.freshness)?request.query.freshness:"";
+  const targetUnit=["oz","lb"].includes(request.query.unit)?request.query.unit:"";
+  const maxUnitPrice=targetUnit&&request.query.max_unit_price!==undefined?Number(request.query.max_unit_price):null;
+  const priceOnly=Boolean(Number.isInteger(storeId)||freshnessWanted||targetUnit);
+  if(maxUnitPrice!==null&&(!Number.isFinite(maxUnitPrice)||maxUnitPrice<=0))return response.status(400).json({error:"Enter a positive maximum unit price."});
   {
     const [productRows, reportRows] = await Promise.all([
       all(`SELECT products.id, products.display_name, products.category, products.preferred_brand AS brand, products.default_size_text AS size_text, products.product_attributes_json FROM products WHERE ${productFilters.join(" AND ")}`, productParams),
-      all(`SELECT pr.id, pr.item_name, pr.category, products.display_name, COALESCE(NULLIF(products.preferred_brand,''),pr.brand) AS brand, COALESCE(NULLIF(pr.size_text,''),products.default_size_text) AS size_text, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
+      all(`SELECT pr.id, pr.product_id, pr.item_name, pr.category, pr.price, pr.unit, pr.comparison_price, pr.comparison_unit, pr.unit_price, pr.price_basis, pr.sale_price, pr.estimated_item_price, pr.approximate_item_weight, pr.multibuy_quantity, pr.status, pr.dispute_count, pr.proof_type, pr.price_type, pr.valid_from_date, pr.valid_through_date, pr.source_date, pr.source_checked_at, pr.submitted_at, products.display_name, COALESCE(NULLIF(products.preferred_brand,''),pr.brand) AS brand, pr.size_text AS report_size_text, COALESCE(NULLIF(pr.size_text,''),products.default_size_text) AS size_text, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
     ]);
-    const collect = rows => rows.filter(row => {
+    const collect = (rows,isReport=false) => rows.filter(row => {
       const facets = publicCatalogFacets(row, row.display_name || row.item_name);
       if (facets?.type || facets?.animal) facetOptions.set(JSON.stringify(facets), facets);
       if(!facetKeys.every(key => !wanted[key] || facets?.[key] === wanted[key])) return false;
-      const brand=cleanText(row.brand,100),size=cleanText(row.size_text,80),claims=productClaims(row.display_name||row.item_name);
+      const brand=cleanText(row.brand,100),size=cleanText(row.size_text,80),identity=productIntelligence(row,facets);
+      const claims=identity.claims.map(c=>c.label),verifiedClaims=identity.claims.filter(c=>c.source==="staff_verified_label").map(c=>c.label);
+      const allergens=[...new Set([...(identity.evidence?.contains||[]),...(identity.evidence?.may_contain||[])])];
       if(brand)filterOptions.brands.add(brand);
       if(size)filterOptions.sizes.add(size);
       for(const claim of claims)filterOptions.claims.add(claim);
-      return (!brandWanted||brand.toLowerCase()===brandWanted)&&(!sizeWanted||size.toLowerCase()===sizeWanted)&&(!claimWanted||claims.includes(claimWanted));
+      for(const claim of verifiedClaims)filterOptions.verified_claims.add(claim);
+      for(const allergen of allergens)filterOptions.allergens.add(allergen);
+      if(isReport){
+        if(freshnessWanted&&freshnessForPrice(row)!==freshnessWanted)return false;
+        if(targetUnit){
+          const comparable=comparableWeightPrice({...row,size_text:row.report_size_text},targetUnit);
+          if(comparable===null||(maxUnitPrice!==null&&comparable>maxUnitPrice))return false;
+        }
+      }
+      return (!brandWanted||brand.toLowerCase()===brandWanted)&&(!sizeWanted||size.toLowerCase()===sizeWanted)&&(!claimWanted||claims.includes(claimWanted))&&(!verifiedWanted||verifiedClaims.includes(verifiedWanted))&&(!allergenWanted||allergens.includes(allergenWanted));
     }).map(row => row.id);
     const matchingProducts = collect(productRows);
-    const matchingReports = collect(reportRows);
-    if (facetKeys.some(key => wanted[key]) || brandWanted || sizeWanted || claimWanted) {
+    let matchingReports = collect(reportRows,true);
+    if(targetUnit&&sort==="cheapest_unit_price"){
+      const matching=new Set(matchingReports);
+      matchingReports=reportRows.filter(row=>matching.has(row.id)).sort((a,b)=>comparableWeightPrice({...a,size_text:a.report_size_text},targetUnit)-comparableWeightPrice({...b,size_text:b.report_size_text},targetUnit)||b.id-a.id).slice(0,100).map(row=>row.id);
+    }
+    if (facetKeys.some(key => wanted[key]) || brandWanted || sizeWanted || claimWanted || verifiedWanted || allergenWanted || priceOnly) {
       productFilters.push("products.id IN (SELECT value FROM json_each(?))");
       productParams.push(JSON.stringify(matchingProducts));
       filters.push("pr.id IN (SELECT value FROM json_each(?))");
@@ -9472,7 +9495,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
     params
   );
 
-  const products = await all(
+  const products = priceOnly ? [] : await all(
     `
       SELECT ${productSelectColumns("products")}
       FROM products
@@ -9491,7 +9514,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   const enrichedProducts = await enrichProductsWithBestStoreLocations(products);
   response.json({
     products: enrichedProducts.map(formatPublicProduct),
-    reports: enrichedReports.map(formatPublicReport),
+    reports: enrichedReports.map(row=>{const report=formatPublicReport(row);return targetUnit?{...report,filtered_unit_price:comparableWeightPrice(row,targetUnit),filtered_unit:targetUnit}:report;}).sort((a,b)=>targetUnit&&sort==="cheapest_unit_price"?a.filtered_unit_price-b.filtered_unit_price:0),
     catalog_facets: [...facetOptions.values()],
     catalog_filter_options: Object.fromEntries(Object.entries(filterOptions).map(([key,values])=>[key,[...values].sort((a,b)=>a.localeCompare(b)).slice(0,300)])),
     search: { normalized_query: searchResolution.normalized, matched_alias: searchResolution.alias ? searchResolution.effective : "" }
@@ -18539,7 +18562,7 @@ app.post("/api/admin/product-url-imports/:id/approve", requireAdminAccess, requi
   const approval = await approvePriceImportRow(imported.row_id, request.adminUser, { forceProductId, forceNewProduct, matchUrlImportDetails: Boolean(forceProductId) });
   const reviewedCategory = approval.row?.category;
   if (forceProductId && CATEGORIES.includes(reviewedCategory) && reviewedCategory !== "other") {
-    await run("UPDATE products SET category=?,updated_by=?,updated_at=? WHERE id=? AND status != 'merged' AND category != ?",
+    await run("UPDATE products SET category=?,updated_by=?,updated_at=? WHERE id=? AND status != 'merged' AND category != ? AND (CASE WHEN json_valid(product_attributes_json) THEN COALESCE(json_extract(product_attributes_json,'$.import_classification.version'),0) ELSE 0 END)<3",
       [reviewedCategory, request.adminUser.id, new Date().toISOString(), forceProductId, reviewedCategory]);
   }
   if (imported.catalog_facets_json && reviewedCategory && reviewedCategory !== "other") {
@@ -18550,6 +18573,8 @@ app.post("/api/admin/product-url-imports/:id/approve", requireAdminAccess, requi
     [imported.catalog_facets_json, request.adminUser.id, new Date().toISOString(), approval.product_id, reviewedCategory]);
   }
   const approvedAt = new Date().toISOString();
+  const currentIdentity=await get("SELECT category FROM products WHERE id=?",[approval.product_id]);
+  if(currentIdentity?.category && approval.report_id) await run("UPDATE price_reports SET category=? WHERE id=? AND product_id=?",[currentIdentity.category,approval.report_id,approval.product_id]);
   const ownsNewReport = Number(approval.report_id) > 0 && Number((await get("SELECT source_import_row_id FROM price_reports WHERE id=?", [approval.report_id]))?.source_import_row_id) === Number(imported.row_id);
   if (ownsNewReport) await run("UPDATE price_reports SET verification_source='admin_import',verified_by=?,verified_at=? WHERE id=?", [request.adminUser.id, approvedAt, approval.report_id]);
   let imageResult = { status: "unavailable" };
@@ -20114,16 +20139,21 @@ app.get("/api/categories", asyncRoute(async (request, response) => {
 function catalogRulePhrase(value) {
   return cleanText(value,100).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 }
+async function loadCatalogCategoryAliases(){
+  categoryAliases=await all("SELECT id,department,animal,from_type,from_cut,to_type,to_cut FROM catalog_category_aliases ORDER BY CASE WHEN from_cut='' THEN 1 ELSE 0 END,id DESC");
+}
 async function catalogClassificationRules() {
   return all("SELECT id,department,phrase,animal,type,cut FROM catalog_classification_rules ORDER BY length(phrase) DESC,id DESC LIMIT 500");
 }
 function applyCatalogRules(fields,rules) {
   const name=" "+catalogRulePhrase(fields.name)+" ";
   const rule=rules.find(row=>row.department===fields.catalog_category && name.includes(" "+row.phrase+" "));
-  return rule ? {...fields,catalog_facets:{animal:rule.animal,type:rule.type,cut:rule.cut},classification_source:"manager_rule"} : fields;
+  const result = rule ? {...fields,catalog_facets:{animal:rule.animal,type:rule.type,cut:rule.cut},classification_source:"manager_rule"} : fields;
+  const facets=applyCategoryAlias(result.catalog_facets,result.catalog_category,categoryAliases)||result.catalog_facets;
+  return {...result,catalog_facets:facets,intelligence:productIntelligence({...result,category:result.catalog_category},facets)};
 }
 app.get("/api/admin/catalog-intelligence",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
-  const rows=await all("SELECT id,display_name,category,preferred_brand,default_size_text,product_attributes_json FROM products WHERE status='active' ORDER BY display_name,id");
+  const rows=await all("SELECT id,display_name,category,preferred_brand,default_size_text,default_storage_condition,upc,variant,product_attributes_json FROM products WHERE status='active' ORDER BY display_name,id");
   const groups=new Map();
   const department=cleanText(request.query.department,40);
   const type=cleanText(request.query.type,56);
@@ -20137,11 +20167,11 @@ app.get("/api/admin/catalog-intelligence",requireAdminAccess,requireLoggedInAdmi
     const key=JSON.stringify(group);
     if(!groups.has(key)) groups.set(key,{...group,count:0});
     groups.get(key).count++;
-    if((!department||group.department===department)&&(!type||group.type===type)&&(!cut||group.cut===cut)&&(!query||[row.display_name,row.preferred_brand,row.default_size_text].join(" ").toLowerCase().includes(query))) matches.push({id:row.id,name:row.display_name,brand:row.preferred_brand,size:row.default_size_text,...group});
+    if((!department||group.department===department)&&(!type||group.type===type)&&(!cut||group.cut===cut)&&(!query||[row.display_name,row.preferred_brand,row.default_size_text].join(" ").toLowerCase().includes(query))) matches.push({id:row.id,name:row.display_name,brand:row.preferred_brand,size:row.default_size_text,...group,intelligence:productIntelligence(row,facets)});
   }
   const rules=await catalogClassificationRules();
   response.setHeader("Cache-Control","no-store");
-  response.json({groups:[...groups.values()],departments:[...new Set(rows.map(row=>row.category))].sort(),total:matches.length,products:matches.slice(offset,offset+100),rules});
+  response.json({groups:[...groups.values()],departments:[...new Set([...CATEGORIES,...rows.map(row=>row.category)])].sort(),total:matches.length,products:matches.slice(offset,offset+100),rules,aliases:categoryAliases,attribute_options:{claims:CLAIMS.map(([label])=>label),allergens:ALLERGENS}});
 }));
 app.post("/api/admin/catalog-intelligence/classify",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
   const department=cleanText(request.body.department,40);
@@ -20155,6 +20185,64 @@ app.post("/api/admin/catalog-intelligence/classify",requireAdminAccess,requireLo
     [JSON.stringify({department,version:3,...facets}),request.adminUser.id,now,department,JSON.stringify(ids)]);
   await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_BULK_CLASSIFY",affectedType:"product",affectedId:ids[0],metadata:{ids,department,...facets}});
   response.json({message:result.changes+" products classified.",count:result.changes});
+}));
+app.post("/api/admin/catalog-intelligence/category-alias",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const department=cleanText(request.body.department,40);
+  const from=cleanCatalogFacets({animal:request.body.animal,type:request.body.from_type,cut:request.body.from_cut},department);
+  const to=cleanCatalogFacets({animal:request.body.animal,type:request.body.to_type,cut:request.body.to_cut},department);
+  if(!CATEGORIES.includes(department)||department==="other"||!from?.type||!to?.type||(!from.cut&&to.cut)||(from.type===to.type&&(from.cut||"")===(to.cut||"")))return response.status(400).json({error:"Choose a populated category or type and a different destination. A whole category cannot be collapsed into one variety."});
+  const candidate={department,animal:from.animal||"",from_type:from.type,from_cut:from.cut||"",to_type:to.type,to_cut:to.cut||""};
+  const allAliases=[candidate,...categoryAliases.filter(a=>!(a.department===department&&a.animal===candidate.animal&&a.from_type===candidate.from_type&&a.from_cut===candidate.from_cut))].sort((a,b)=>Number(!a.from_cut)-Number(!b.from_cut));
+  if(allAliases.length>1000)return response.status(409).json({error:"Category alias limit reached."});
+  if(allAliases.some(a=>!applyCategoryAlias({animal:a.animal,type:a.from_type,cut:a.from_cut},a.department,allAliases)))return response.status(409).json({error:"This rename would create a circular category mapping."});
+  const rows=await all("SELECT id,display_name,category,product_attributes_json FROM products WHERE status='active' AND category=?",[department]);
+  const count=rows.filter(row=>{const f=publicCatalogFacets(row,row.display_name);return f?.type===from.type&&(f.animal||"")===(from.animal||"")&&(!from.cut||f.cut===from.cut)}).length;
+  if(!count)return response.status(404).json({error:"No active products match this source group."});
+  if(request.body.confirm!==true)return response.json({preview:true,count,from,to});
+  await run(`INSERT INTO catalog_category_aliases(department,animal,from_type,from_cut,to_type,to_cut,created_by,created_at)
+    VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(department,animal,from_type,from_cut) DO UPDATE SET to_type=excluded.to_type,to_cut=excluded.to_cut,created_by=excluded.created_by,created_at=excluded.created_at`,
+    [department,candidate.animal,candidate.from_type,candidate.from_cut,candidate.to_type,candidate.to_cut,request.adminUser.id,new Date().toISOString()]);
+  await loadCatalogCategoryAliases();
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_CATEGORY_ALIAS",affectedType:"catalog_category",metadata:{...candidate,count}});
+  response.json({message:count+" products now use the destination label. Future parser suggestions follow the same mapping.",count});
+}));
+app.post("/api/admin/catalog-intelligence/move",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const from=cleanText(request.body.from_department,40),department=cleanText(request.body.department,40);
+  const facets=cleanCatalogFacets({animal:request.body.animal,type:request.body.type,cut:request.body.cut},department);
+  const ids=[...new Set((Array.isArray(request.body.ids)?request.body.ids:[]).map(Number).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!CATEGORIES.includes(from)||!CATEGORIES.includes(department)||from===department||department==="other"||!facets?.type||!ids.length||ids.length>100||request.body.confirm!==true)return response.status(400).json({error:"Confirm up to 100 products from one department and choose a different destination."});
+  const now=new Date().toISOString(),idJson=JSON.stringify(ids);
+  const selected=await all("SELECT id FROM products WHERE status='active' AND category=? AND id IN (SELECT value FROM json_each(?))",[from,idJson]);
+  if(selected.length!==ids.length)return response.status(409).json({error:"Some products have changed. Refresh and select again."});
+  await run("BEGIN IMMEDIATE");
+  try{
+    const result=await run(`UPDATE products SET category=?,product_attributes_json=json_set(CASE WHEN json_valid(product_attributes_json) THEN product_attributes_json ELSE '{}' END,'$.import_classification',json(?)),updated_by=?,updated_at=? WHERE status='active' AND category=? AND id IN (SELECT value FROM json_each(?))`,
+      [department,JSON.stringify({department,version:3,...facets}),request.adminUser.id,now,from,idJson]);
+    if(result.changes!==ids.length)throw new Error("The catalog changed during this operation.");
+    await run("UPDATE price_reports SET category=? WHERE product_id IN (SELECT value FROM json_each(?))",[department,idJson]);
+    await run("COMMIT");
+  }catch(error){await run("ROLLBACK").catch(()=>{});throw error;}
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_MOVE_DEPARTMENT",affectedType:"product",affectedId:ids[0],metadata:{ids,from,department,...facets}});
+  response.json({message:ids.length+" products moved. Prices, images, IDs and retailer evidence were preserved.",count:ids.length});
+}));
+app.post("/api/admin/catalog-intelligence/products/:id/evidence",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const id=Number(request.params.id),verified=verifyAttributePayload(request.body);
+  if(!Number.isSafeInteger(id)||id<1||!verified)return response.status(400).json({error:"Enter an HTTPS label source, specific evidence note and at least one observed attribute. Confirm the exact product package."});
+  const now=new Date().toISOString();
+  const previous=await get("SELECT id,product_attributes_json FROM products WHERE id=? AND status='active'",[id]);
+  if(!previous)return response.status(404).json({error:"Product not found."});
+  const result=await run(`UPDATE products SET product_attributes_json=json_set(CASE WHEN json_valid(product_attributes_json) THEN product_attributes_json ELSE '{}' END,'$.verified_identity',json(?)),updated_by=?,updated_at=? WHERE id=? AND status='active'`,
+    [JSON.stringify({...verified,verified_at:now}),request.adminUser.id,now,id]);
+  if(!result.changes)return response.status(409).json({error:"Product no longer active."});
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_LABEL_EVIDENCE",affectedType:"product",affectedId:id,metadata:{previous:parseMetadataJson(previous.product_attributes_json).verified_identity||null,current:{...verified,verified_at:now}}});
+  response.json({message:"Label evidence saved. No allergen-free guarantee is inferred."});
+}));
+app.delete("/api/admin/catalog-intelligence/products/:id/evidence",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const id=Number(request.params.id),previous=await get("SELECT product_attributes_json FROM products WHERE id=? AND status='active'",[id]);
+  if(!previous)return response.status(404).json({error:"Product not found."});
+  await run(`UPDATE products SET product_attributes_json=json_remove(CASE WHEN json_valid(product_attributes_json) THEN product_attributes_json ELSE '{}' END,'$.verified_identity'),updated_by=?,updated_at=? WHERE id=? AND status='active'`,[request.adminUser.id,new Date().toISOString(),id]);
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_LABEL_EVIDENCE_REVOKED",affectedType:"product",affectedId:id,metadata:{previous:parseMetadataJson(previous.product_attributes_json).verified_identity||null}});
+  response.json({message:"Verified evidence removed; name-based suggestions may remain."});
 }));
 app.post("/api/admin/catalog-intelligence/rules",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
   const department=cleanText(request.body.department,40),phrase=catalogRulePhrase(request.body.phrase);
@@ -20181,6 +20269,69 @@ app.get("/api/admin/catalog-intelligence/price-maintenance",requireAdminAccess,r
     FROM price_reports pr JOIN stores s ON s.id=pr.store_id JOIN products p ON p.id=pr.product_id WHERE pr.status='approved' AND p.status='active' AND s.active=1 AND NOT EXISTS(SELECT 1 FROM price_reports newer WHERE newer.product_id=pr.product_id AND newer.store_id=pr.store_id AND newer.status='approved' AND (COALESCE(newer.source_date,newer.submitted_at)>COALESCE(pr.source_date,pr.submitted_at) OR (COALESCE(newer.source_date,newer.submitted_at)=COALESCE(pr.source_date,pr.submitted_at) AND newer.id>pr.id)))
     ORDER BY COALESCE(pr.source_date,pr.submitted_at) ASC LIMIT 150`);
   response.json({rows:rows.map(row=>({...row,age_days:Math.max(0,Math.floor((Date.now()-Date.parse(row.source_date||row.submitted_at))/86400000))})),note:"Oldest latest observations first. Verify source location and price before updating."});
+}));
+
+// Monitoring is disabled unless the operator lists authorized retailer hosts.
+const authorizedMonitorHosts=new Set(String(process.env.CATALOG_MONITOR_ALLOWED_HOSTS||"").split(",").map(host=>host.trim().toLowerCase()).filter(host=>/^[a-z0-9.-]+$/.test(host)));
+function monitorSourceAllowed(value){
+  try{const url=validateRemoteUrl(value);const resolution=resolveAdapter(url.toString());return authorizedMonitorHosts.has(url.hostname.toLowerCase())&&resolution.retailer&&resolution.page_type==="product";}catch{return false;}
+}
+let monitorRunning=false;
+async function runDueCatalogMonitor(){
+  if(monitorRunning||!authorizedMonitorHosts.size)return;
+  monitorRunning=true;
+  try{
+    const job=await get(`SELECT m.*,p.display_name,p.preferred_brand,p.default_size_text,p.upc,s.name AS store_name FROM catalog_price_monitors m
+      JOIN products p ON p.id=m.product_id AND p.status='active' JOIN stores s ON s.id=m.store_id AND s.active=1
+      WHERE m.enabled=1 AND m.next_check_at<=? ORDER BY m.next_check_at,m.id LIMIT 1`,[new Date().toISOString()]);
+    if(!job)return;
+    const now=new Date().toISOString(),next=new Date(Date.now()+24*3600000).toISOString();
+    let status="source_unavailable",observed=null,reference=null,evidence={};
+    try{
+      if(!monitorSourceAllowed(job.source_url))throw new Error("Source not authorized or unsupported.");
+      // No redirects, cookies, credentials, or attempts to bypass retailer restrictions.
+      const fetched=await safeRemoteFetch(job.source_url,{totalTimeoutMs:8000,maxRedirects:0});
+      if(!monitorSourceAllowed(fetched.url))throw new Error("Returned source is not authorized.");
+      const analysis=analyzePage(fetched.body,fetched.url,[{id:job.store_id,name:job.store_name,city:"Janesville",state:"WI"}],{maxProducts:10});
+      if(analysis.url_type!=="product")throw new Error("Source no longer returns a product.");
+      const fields=analysis.extraction.fields;
+      const candidates=findDuplicateCandidates(fields,[{id:job.product_id,display_name:job.display_name,preferred_brand:job.preferred_brand,default_size_text:job.default_size_text,upc:job.upc}],[],job.store_id);
+      const cleanMatch=v=>String(v||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+      const exactSize=Boolean(fields.raw_size_text&&job.default_size_text&&cleanMatch(fields.raw_size_text)===cleanMatch(job.default_size_text));
+      if(!candidates.length||!exactSize)throw new Error("Exact product/package identity could not be confirmed.");
+      observed=parsePrice(fields.price);
+      if(observed===null||fields.price_conflict)throw new Error("No unambiguous price was returned.");
+      const previous=await get(`SELECT price,unit,price_type,size_text FROM price_reports WHERE product_id=? AND store_id=? AND status='approved' AND source_url=? ORDER BY COALESCE(NULLIF(source_date,''),submitted_at) DESC,id DESC LIMIT 1`,[job.product_id,job.store_id,job.source_url]);
+      if(previous&&["each","package"].includes(previous.unit)&&(!previous.price_type||previous.price_type==="regular")&&cleanMatch(previous.size_text)===cleanMatch(fields.raw_size_text))reference=Number(previous.price);
+      status=reference===null?"needs_review":Math.abs(observed-reference)>0.005?"possible_change":"same_listed_price";
+      evidence={name:cleanText(fields.name,200),size:cleanText(fields.raw_size_text,100),source_url:fetched.url,location_verified:false,warning:"Online listing only. Staff must confirm Janesville location, promotion terms and price basis."};
+    }catch(error){status="source_unavailable";evidence={warning:cleanText(error.message,220)};}
+    await run("UPDATE catalog_price_monitors SET last_checked_at=?,next_check_at=?,status=?,observed_price=?,reference_price=?,evidence_json=?,updated_at=? WHERE id=?",[now,next,status,observed,reference,JSON.stringify(evidence),now,job.id]);
+  }finally{monitorRunning=false;}
+}
+app.get("/api/admin/catalog-intelligence/monitors",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const monitors=await all(`SELECT m.*,p.display_name,s.name AS store_name FROM catalog_price_monitors m JOIN products p ON p.id=m.product_id JOIN stores s ON s.id=m.store_id ORDER BY m.enabled DESC,m.next_check_at LIMIT 100`);
+  response.json({enabled:authorizedMonitorHosts.size>0,authorized_hosts:[...authorizedMonitorHosts],monitors});
+}));
+app.post("/api/admin/catalog-intelligence/monitors",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const reportId=Number(request.body.report_id);
+  if(request.body.confirm_authorized_source!==true||!Number.isSafeInteger(reportId))return response.status(400).json({error:"Confirm permission to monitor the exact retailer source."});
+  const report=await get("SELECT id,product_id,store_id,source_url FROM price_reports WHERE id=? AND status='approved'",[reportId]);
+  if(!report?.product_id||!monitorSourceAllowed(report.source_url))return response.status(409).json({error:"Monitoring is disabled for this source. Configure authorized retailer hosts and use an exact product page."});
+  const count=await get("SELECT COUNT(*) AS count FROM catalog_price_monitors WHERE enabled=1");
+  const existing=await get("SELECT id,enabled FROM catalog_price_monitors WHERE product_id=? AND store_id=? AND source_url=?",[report.product_id,report.store_id,report.source_url]);
+  if(!existing?.enabled&&count.count>=100)return response.status(409).json({error:"The 100-source monitoring limit is reached."});
+  const now=new Date().toISOString();
+  await run(`INSERT INTO catalog_price_monitors(product_id,store_id,source_url,next_check_at,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(product_id,store_id,source_url) DO UPDATE SET enabled=1,updated_at=excluded.updated_at`,[report.product_id,report.store_id,report.source_url,now,request.adminUser.id,now,now]);
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_MONITOR_ENABLE",affectedType:"price_report",affectedId:reportId,metadata:{source:auditSafeSourceUrl(report.source_url)}});
+  response.json({message:"Source added to the authorized monitoring queue. Results require staff review."});
+}));
+app.delete("/api/admin/catalog-intelligence/monitors/:id",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const id=Number(request.params.id);
+  const result=await run("UPDATE catalog_price_monitors SET enabled=0,updated_at=? WHERE id=?",[new Date().toISOString(),id]);
+  if(!result.changes)return response.status(404).json({error:"Monitor not found."});
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_MONITOR_DISABLE",affectedType:"catalog_monitor",affectedId:id,metadata:{}});
+  response.json({message:"Source monitoring stopped."});
 }));
 
 async function catalogDuplicateCandidates() {
@@ -20453,6 +20604,7 @@ Promise.resolve()
   .then(initDb)
   .then(() => cleanupOrphanedProductImportImages())
   .then(loadSourceFreshnessSettings)
+  .then(loadCatalogCategoryAliases)
   .then(ensureBootstrapSuperAdmin)
   .then(auditExistingUsernames)
   .then(resumeAiProofJobs)
@@ -20462,6 +20614,7 @@ Promise.resolve()
       console.log(`Network testing: open http://YOUR-MAC-IP:${PORT} on your phone`);
       const importerImageCleanupTimer = setInterval(() => cleanupOrphanedProductImportImages().catch((error) => console.warn("Product importer image cleanup failed:", cleanText(error.message, 200))), 6 * 60 * 60 * 1000);
       importerImageCleanupTimer.unref();
+      if(authorizedMonitorHosts.size&&process.env.NODE_ENV!=="test"){const monitorTimer=setInterval(()=>runDueCatalogMonitor().catch(error=>console.warn("Catalog monitor:",cleanText(error.message,150))),15*60*1000);monitorTimer.unref();}
     });
   })
   .catch((error) => {

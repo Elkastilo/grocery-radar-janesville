@@ -1,0 +1,38 @@
+"use strict";
+const assert=require("node:assert/strict");
+const {productIntelligence,verifyAttributePayload,canonicalUnitPrice,comparableWeightPrice,applyCategoryAlias,titleClaims}=require("../src/productIntelligence");
+let checks=0;
+function equal(actual,expected){assert.deepEqual(actual,expected);checks++;}
+function near(actual,expected){assert.ok(Math.abs(actual-expected)<1e-8);checks++;}
+const product={display_name:"Barilla Angel Hair Pasta",category:"pantry",preferred_brand:"Barilla",default_size_text:"16 oz",upc:"123456789012"};
+const facets={animal:"",type:"Pasta",cut:"Angel Hair"};
+let result=productIntelligence(product,facets);
+equal(result.brand,"Barilla");equal(result.size,"16 oz");equal(result.product_type,"Angel Hair");
+equal(result.storage,{value:"Shelf-stable",source:"department_inference"});
+equal(result.evidence,null);equal(result.claims,[]);
+equal(titleClaims("Organic Gluten-Free Pasta"),["Gluten-free","Organic"]);
+equal(verifyAttributePayload({source_url:"https://example.com/label",ingredients:"wheat",confirm_exact_package:false,evidence_note:"Exact label inspected."}),null);
+equal(verifyAttributePayload({source_url:"javascript:alert(1)",ingredients:"wheat",confirm_exact_package:true,evidence_note:"Exact label inspected."}),null);
+const verified=verifyAttributePayload({source_url:"https://example.com/label",evidence_note:"Exact label inspected.",ingredients:"Durum wheat semolina",contains:["wheat","wheat","invalid"],may_contain:["eggs"],claims:["Organic","invalid"],storage:"Shelf-stable",confirm_exact_package:true});
+equal(verified.contains,["wheat"]);equal(verified.claims,["Organic"]);
+result=productIntelligence({...product,product_attributes_json:JSON.stringify({verified_identity:{...verified,verified_at:"2026-12-03"}})},facets);
+equal(result.evidence.contains,["wheat"]);equal(result.evidence.may_contain,["eggs"]);
+equal(result.claims,[{label:"Organic",source:"staff_verified_label"}]);
+equal(result.storage,{value:"Shelf-stable",source:"staff_verified_label"});
+equal(productIntelligence({...product,display_name:"Gluten-free pasta"},facets).claims,[{label:"Gluten-free",source:"product_name"}]);
+equal(productIntelligence({...product,product_attributes_json:'{"verified_identity":{"verified_at":"2026-12-03","source_url":"https://example.com","contains":"wheat"}}'},facets).evidence.contains,[]);
+near(canonicalUnitPrice(4,"lb","oz"),.25);
+near(canonicalUnitPrice(.25,"oz","lb"),4);
+equal(canonicalUnitPrice(2,"fl oz","oz"),null);
+equal(canonicalUnitPrice(2,"each","lb"),null);
+near(comparableWeightPrice({price:2,unit:"each",price_basis:"package",size_text:"16 oz"},"lb"),2);
+near(comparableWeightPrice({price:4,unit:"package",price_basis:"package",size_text:"2 lb bag"},"oz"),.125);
+equal(comparableWeightPrice({price:2,unit:"each",size_text:"16 fl oz"},"oz"),null);
+equal(comparableWeightPrice({price:2,unit:"each",size_text:"2 x 16 oz"},"oz"),null);
+equal(comparableWeightPrice({price:2,unit:"each",size_text:"16 oz",price_type:"digital_coupon"},"oz"),null);
+const alias={department:"pantry",animal:"",from_type:"Pasta",from_cut:"",to_type:"Pasta & Noodles",to_cut:""};
+equal(applyCategoryAlias(facets,"pantry",[alias]),{...facets,type:"Pasta & Noodles"});
+equal(applyCategoryAlias(facets,"frozen",[alias]),facets);
+equal(applyCategoryAlias(facets,"pantry",[alias,{...alias,from_type:"Pasta & Noodles",to_type:"Pasta"}]),null);
+equal(applyCategoryAlias(facets,"pantry",[{...alias,from_cut:"Angel Hair",to_type:"Pasta",to_cut:"Capellini"}]),{...facets,cut:"Capellini"});
+console.log(checks+" product intelligence checks passed.");
