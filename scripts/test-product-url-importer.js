@@ -306,8 +306,8 @@ async function main() {
   assert.equal(detectRetailer("https://cart.festivalfoods.net/view/64575", "Festival Foods", festivalStores).store_id, null, "Minnesota products must never match the Janesville store.");
   assert.equal(detectRetailer("https://shop.festfoods.com/store/festival-foods/products/123-example", "", festivalStores).store_id, 5);
   assert.equal(matrix.find((entry) => entry.retailer === "festival").pagination, STATUS.UNAVAILABLE);
-  const serverSource = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
-  const routeSource = serverSource.slice(serverSource.indexOf('app.post("/api/admin/product-url-imports/analyze"'));
+  const festivalServerSource = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const routeSource = festivalServerSource.slice(festivalServerSource.indexOf('app.post("/api/admin/product-url-imports/analyze"'));
   assert.ok(routeSource.indexOf("retailerImportBlock(requestedUrl)") >= 0 && routeSource.indexOf("retailerImportBlock(requestedUrl)") < routeSource.indexOf("await safeCategoryRemoteFetch(requestedUrl)"), "Festival source restrictions must be checked before network retrieval.");
 
   const itemList = analyzePage(fixture("generic-item-list.html"), "https://grocer.example.test/category/pantry?page=3", stores, { maxProducts: 10 });
