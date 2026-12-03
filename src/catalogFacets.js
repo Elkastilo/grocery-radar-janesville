@@ -24,6 +24,9 @@ function cleanCatalogFacets(input, department) {
 // Fixed labels are shared across retailers. Unknown items are deliberately left unclassified.
 const rules = {
   frozen: [
+    ["Appetizers & Snacks", /\b(?:mozzarella(?: cheese)? sticks?|(?:cheddar|cheese) filled pretzel bites?|stuffed pretzels?|onion rings?)\b/, [["Mozzarella Sticks", /\bmozzarella(?: cheese)? sticks?\b/], ["Pretzel Bites", /\bpretzel\b/], ["Onion Rings", /\bonion rings?\b/]]],
+    ["Frozen Bread & Toast", /\b(?:texas toast|garlic (?:bread|toast)|flatbreads?)(?!\s+pizzas?)\b/, [["Texas Toast", /\btexas toast\b/], ["Garlic Bread", /\bgarlic (?:bread|toast)\b/], ["Flatbread", /\bflatbreads?\b/]]],
+    ["Frozen Meat & Seafood", /\b(?:chicken fries|mussels?|scallops?|clams?|oysters?|calamari|crab|lobster|cod|tilapia|pollock|haddock)\b/, [["Chicken Fries", /\bchicken fries\b/], ["Seafood", /\b(?:mussels?|scallops?|clams?|oysters?|calamari|crab|lobster|cod|tilapia|pollock|haddock)\b/]]],
     ["Appetizers & Snacks", /\bcorn\s*dogs?\b/, [["Corn Dogs", /\bcorn\s*dogs?\b/]]],
     ["Pizza", /\bpizzas?\b/, [["Pizza Rolls", /\bpizza rolls?\b/], ["Pepperoni", /\bpepperoni\b/], ["Supreme", /\bsupreme\b/], ["Meat Lovers", /\bmeat lovers?\b/], ["Cheese", /\b(?:cheese|margherita)\b/]]],
     ["Burritos & Mexican Foods", /\b(?:burritos?|enchiladas?|quesadillas?|taquitos?|chimichangas?|tacos?)\b/, [["Burritos", /\bburritos?\b/], ["Taquitos", /\btaquitos?\b/], ["Enchiladas", /\benchiladas?\b/], ["Quesadillas", /\bquesadillas?\b/], ["Chimichangas", /\bchimichangas?\b/], ["Tacos", /\btacos?\b/]]],

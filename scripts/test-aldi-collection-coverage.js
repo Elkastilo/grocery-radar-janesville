@@ -45,6 +45,31 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(suggestCatalogFacets({name:"Frozen chicken corn dogs"},"frozen").cut,"Corn Dogs");
  const adminSource=require("node:fs").readFileSync(require("node:path").join(__dirname,"../public/admin.js"),"utf8");
  assert.ok(adminSource.includes('preview.querySelector("[data-category-location-note] strong")'));
+ const frozenUrl="https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all";
+ const examples=[
+ ["Appetitos Mozzarella Cheese Sticks","Dairy","Appetizers & Snacks","Mozzarella Sticks"],
+ ["Kirkwood Chicken Fries","Meat","Frozen Meat & Seafood","Chicken Fries"],
+ ["Mama Cozzi's Pizza Kitchen Garlic Texas Toast - 8 count","Bakery","Frozen Bread & Toast","Texas Toast"],
+ ["Specially Selected Mussels in Garlic Butter Sauce","Pantry","Frozen Meat & Seafood","Seafood"],
+ ["Mama Cozzi's Pizza Kitchen 5 Cheese Texas Toast - 8 count","Dairy","Frozen Bread & Toast","Texas Toast"],
+ ["Appetitos Cheddar Filled Pretzel Bites","Snacks","Appetizers & Snacks","Pretzel Bites"],
+ ["85% Lean 15% Fat Ground Beef","Meat","Frozen Meat & Seafood","Beef"],
+ ["Kirkwood Ground Turkey","Meat","Frozen Meat & Seafood","Turkey"],
+ ["Season's Choice Gourmet Onion Ring","Produce","Appetizers & Snacks","Onion Rings"],
+ ["Specially Selected Wood-fired Garlic Provola Flatbread","Produce","Frozen Bread & Toast","Flatbread"],
+ ["Season's Choice Frozen Steamed Super Sweet Corn","Produce","Frozen Vegetables","Corn"],
+ ["Fremont Fish Market Raw Bay Scallops","Meat","Frozen Meat & Seafood","Seafood"]
+ ];
+ const frozenListing=extractCategory("<title>Frozen Foods</title>",frozenUrl,[],500,{aldiCollection:reply(examples.map(([name,department],i)=>({...item(100+i,name),department})),false)});
+ assert.equal(frozenListing.products.length,examples.length);
+ for(const [i,[name,,type,cut]] of examples.entries()){
+   const fields=frozenListing.products[i].fields;
+   assert.equal(fields.catalog_category,"frozen",name);
+   assert.deepEqual(fields.catalog_facets,{animal:"",type,cut},name);
+   assert.equal(fields.price,3.29,name);
+ }
+ const mixed=extractCategory("<title>Weekly Deals</title>","https://www.aldi.us/store/aldi/collections/rc-weekly-deals-123",[],50,{aldiCollection:reply([{...item(200,"Fresh Mozzarella Cheese"),department:"Dairy"},{...item(201,"Fresh Yellow Onion"),department:"Produce"}],false)});
+ assert.deepEqual(mixed.products.map(p=>p.fields.catalog_category),["dairy","produce"]);
  const records=Array.from({length:32},(_,i)=>({...item("sku-"+(i+1)),id:"store-item-"+(i+1)}));
  const allIds=records.map(row=>row.id);
  const requests=[];
