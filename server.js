@@ -18543,7 +18543,7 @@ app.post("/api/admin/product-url-imports/:id/approve", requireAdminAccess, requi
   const approval = await approvePriceImportRow(imported.row_id, request.adminUser, { forceProductId, forceNewProduct, matchUrlImportDetails: Boolean(forceProductId) });
   const reviewedCategory = approval.row?.category;
   if (forceProductId && CATEGORIES.includes(reviewedCategory) && reviewedCategory !== "other") {
-    await run("UPDATE products SET category=?,updated_by=?,updated_at=? WHERE id=? AND status != 'merged' AND category != ?",
+    await run("UPDATE products SET category=?,updated_by=?,updated_at=? WHERE id=? AND status != 'merged' AND category != ? AND (CASE WHEN json_valid(product_attributes_json) THEN COALESCE(json_extract(product_attributes_json,'$.import_classification.version'),0) ELSE 0 END)<3",
       [reviewedCategory, request.adminUser.id, new Date().toISOString(), forceProductId, reviewedCategory]);
   }
   if (imported.catalog_facets_json && reviewedCategory && reviewedCategory !== "other") {
@@ -18554,6 +18554,8 @@ app.post("/api/admin/product-url-imports/:id/approve", requireAdminAccess, requi
     [imported.catalog_facets_json, request.adminUser.id, new Date().toISOString(), approval.product_id, reviewedCategory]);
   }
   const approvedAt = new Date().toISOString();
+  const currentIdentity=await get("SELECT category FROM products WHERE id=?",[approval.product_id]);
+  if(currentIdentity?.category && approval.report_id) await run("UPDATE price_reports SET category=? WHERE id=? AND product_id=?",[currentIdentity.category,approval.report_id,approval.product_id]);
   const ownsNewReport = Number(approval.report_id) > 0 && Number((await get("SELECT source_import_row_id FROM price_reports WHERE id=?", [approval.report_id]))?.source_import_row_id) === Number(imported.row_id);
   if (ownsNewReport) await run("UPDATE price_reports SET verification_source='admin_import',verified_by=?,verified_at=? WHERE id=?", [request.adminUser.id, approvedAt, approval.report_id]);
   let imageResult = { status: "unavailable" };
@@ -20164,6 +20166,64 @@ app.post("/api/admin/catalog-intelligence/classify",requireAdminAccess,requireLo
     [JSON.stringify({department,version:3,...facets}),request.adminUser.id,now,department,JSON.stringify(ids)]);
   await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_BULK_CLASSIFY",affectedType:"product",affectedId:ids[0],metadata:{ids,department,...facets}});
   response.json({message:result.changes+" products classified.",count:result.changes});
+}));
+app.post("/api/admin/catalog-intelligence/category-alias",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const department=cleanText(request.body.department,40);
+  const from=cleanCatalogFacets({animal:request.body.animal,type:request.body.from_type,cut:request.body.from_cut},department);
+  const to=cleanCatalogFacets({animal:request.body.animal,type:request.body.to_type,cut:request.body.to_cut},department);
+  if(!CATEGORIES.includes(department)||department==="other"||!from?.type||!to?.type||(!from.cut&&to.cut)||(from.type===to.type&&(from.cut||"")===(to.cut||"")))return response.status(400).json({error:"Choose a populated category or type and a different destination. A whole category cannot be collapsed into one variety."});
+  const candidate={department,animal:from.animal||"",from_type:from.type,from_cut:from.cut||"",to_type:to.type,to_cut:to.cut||""};
+  const allAliases=[candidate,...categoryAliases.filter(a=>!(a.department===department&&a.animal===candidate.animal&&a.from_type===candidate.from_type&&a.from_cut===candidate.from_cut))].sort((a,b)=>Number(!a.from_cut)-Number(!b.from_cut));
+  if(allAliases.length>1000)return response.status(409).json({error:"Category alias limit reached."});
+  if(allAliases.some(a=>!applyCategoryAlias({animal:a.animal,type:a.from_type,cut:a.from_cut},a.department,allAliases)))return response.status(409).json({error:"This rename would create a circular category mapping."});
+  const rows=await all("SELECT id,display_name,category,product_attributes_json FROM products WHERE status='active' AND category=?",[department]);
+  const count=rows.filter(row=>{const f=publicCatalogFacets(row,row.display_name);return f?.type===from.type&&(f.animal||"")===(from.animal||"")&&(!from.cut||f.cut===from.cut)}).length;
+  if(!count)return response.status(404).json({error:"No active products match this source group."});
+  if(request.body.confirm!==true)return response.json({preview:true,count,from,to});
+  await run(`INSERT INTO catalog_category_aliases(department,animal,from_type,from_cut,to_type,to_cut,created_by,created_at)
+    VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(department,animal,from_type,from_cut) DO UPDATE SET to_type=excluded.to_type,to_cut=excluded.to_cut,created_by=excluded.created_by,created_at=excluded.created_at`,
+    [department,candidate.animal,candidate.from_type,candidate.from_cut,candidate.to_type,candidate.to_cut,request.adminUser.id,new Date().toISOString()]);
+  await loadCatalogCategoryAliases();
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_CATEGORY_ALIAS",affectedType:"catalog_category",metadata:{...candidate,count}});
+  response.json({message:count+" products now use the destination label. Future parser suggestions follow the same mapping.",count});
+}));
+app.post("/api/admin/catalog-intelligence/move",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const from=cleanText(request.body.from_department,40),department=cleanText(request.body.department,40);
+  const facets=cleanCatalogFacets({animal:request.body.animal,type:request.body.type,cut:request.body.cut},department);
+  const ids=[...new Set((Array.isArray(request.body.ids)?request.body.ids:[]).map(Number).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!CATEGORIES.includes(from)||!CATEGORIES.includes(department)||from===department||department==="other"||!facets?.type||!ids.length||ids.length>100||request.body.confirm!==true)return response.status(400).json({error:"Confirm up to 100 products from one department and choose a different destination."});
+  const now=new Date().toISOString(),idJson=JSON.stringify(ids);
+  const selected=await all("SELECT id FROM products WHERE status='active' AND category=? AND id IN (SELECT value FROM json_each(?))",[from,idJson]);
+  if(selected.length!==ids.length)return response.status(409).json({error:"Some products have changed. Refresh and select again."});
+  await run("BEGIN IMMEDIATE");
+  try{
+    const result=await run(`UPDATE products SET category=?,product_attributes_json=json_set(CASE WHEN json_valid(product_attributes_json) THEN product_attributes_json ELSE '{}' END,'$.import_classification',json(?)),updated_by=?,updated_at=? WHERE status='active' AND category=? AND id IN (SELECT value FROM json_each(?))`,
+      [department,JSON.stringify({department,version:3,...facets}),request.adminUser.id,now,from,idJson]);
+    if(result.changes!==ids.length)throw new Error("The catalog changed during this operation.");
+    await run("UPDATE price_reports SET category=? WHERE product_id IN (SELECT value FROM json_each(?))",[department,idJson]);
+    await run("COMMIT");
+  }catch(error){await run("ROLLBACK").catch(()=>{});throw error;}
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_MOVE_DEPARTMENT",affectedType:"product",affectedId:ids[0],metadata:{ids,from,department,...facets}});
+  response.json({message:ids.length+" products moved. Prices, images, IDs and retailer evidence were preserved.",count:ids.length});
+}));
+app.post("/api/admin/catalog-intelligence/products/:id/evidence",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const id=Number(request.params.id),verified=verifyAttributePayload(request.body);
+  if(!Number.isSafeInteger(id)||id<1||!verified)return response.status(400).json({error:"Enter an HTTPS label source, specific evidence note and at least one observed attribute. Confirm the exact product package."});
+  const now=new Date().toISOString();
+  const previous=await get("SELECT id,product_attributes_json FROM products WHERE id=? AND status='active'",[id]);
+  if(!previous)return response.status(404).json({error:"Product not found."});
+  const result=await run(`UPDATE products SET product_attributes_json=json_set(CASE WHEN json_valid(product_attributes_json) THEN product_attributes_json ELSE '{}' END,'$.verified_identity',json(?)),updated_by=?,updated_at=? WHERE id=? AND status='active'`,
+    [JSON.stringify({...verified,verified_at:now}),request.adminUser.id,now,id]);
+  if(!result.changes)return response.status(409).json({error:"Product no longer active."});
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_LABEL_EVIDENCE",affectedType:"product",affectedId:id,metadata:{previous:parseMetadataJson(previous.product_attributes_json).verified_identity||null,current:{...verified,verified_at:now}}});
+  response.json({message:"Label evidence saved. No allergen-free guarantee is inferred."});
+}));
+app.delete("/api/admin/catalog-intelligence/products/:id/evidence",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const id=Number(request.params.id),previous=await get("SELECT product_attributes_json FROM products WHERE id=? AND status='active'",[id]);
+  if(!previous)return response.status(404).json({error:"Product not found."});
+  await run(`UPDATE products SET product_attributes_json=json_remove(CASE WHEN json_valid(product_attributes_json) THEN product_attributes_json ELSE '{}' END,'$.verified_identity'),updated_by=?,updated_at=? WHERE id=? AND status='active'`,[request.adminUser.id,new Date().toISOString(),id]);
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_LABEL_EVIDENCE_REVOKED",affectedType:"product",affectedId:id,metadata:{previous:parseMetadataJson(previous.product_attributes_json).verified_identity||null}});
+  response.json({message:"Verified evidence removed; name-based suggestions may remain."});
 }));
 app.post("/api/admin/catalog-intelligence/rules",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
   const department=cleanText(request.body.department,40),phrase=catalogRulePhrase(request.body.phrase);
