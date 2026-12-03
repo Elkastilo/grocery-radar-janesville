@@ -152,4 +152,27 @@ function suggestCatalogFacets(fields = {}, department) {
   return classifyDepartmentProduct(fields, department);
 }
 
-module.exports = { cleanCatalogFacets, suggestCatalogFacets };
+
+// Reuse only uniquely identified, explicitly manager-reviewed product knowledge.
+// Duplicate candidates are advisory; name-only matches never qualify.
+function reviewedCatalogIdentity(fields={}, candidates=[], productsById=new Map()) {
+  const exact=candidates.filter(c=>c.confidence==="high"&&["gtin","sku_retailer","canonical_url"].includes(c.type)&&Number(c.product_id)>0);
+  const ids=[...new Set(exact.map(c=>Number(c.product_id)))];
+  if(ids.length!==1)return null;
+  const row=productsById.get(ids[0]);
+  if(!row||row.status!=="active")return null;
+  let saved;try{saved=JSON.parse(row.product_attributes_json||"{}").import_classification;}catch{return null;}
+  if(Number(saved?.version)<3||saved?.department!==row.category)return null;
+  const facets=cleanCatalogFacets(saved,row.category);
+  if(!facets?.type)return null;
+  // A retailer identifier may be reused. Require package/name/brand
+  // consistency rather than accepting a bare barcode at face value.
+  if(!normalized(fields.name)||normalized(fields.name)!==normalized(row.display_name))return null;
+  const incomingSize=normalized(fields.raw_size_text||fields.size_text),storedSize=normalized(row.default_size_text);
+  if(!incomingSize||!storedSize||incomingSize!==storedSize)return null;
+  const brand=normalized(fields.brand),storedBrand=normalized(row.preferred_brand);
+  if(brand&&storedBrand&&brand!==storedBrand)return null;
+  return {department:row.category,facets,product_id:ids[0]};
+}
+
+module.exports = { cleanCatalogFacets, suggestCatalogFacets, reviewedCatalogIdentity };
