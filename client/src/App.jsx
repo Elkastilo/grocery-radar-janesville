@@ -789,6 +789,8 @@ function SearchScreen({
   setActiveFilter,
   activeCategory,
   setActiveCategory,
+  catalogFilters,
+  setCatalogFilters,
   priceMode,
   setPriceMode,
   activeStoreId,
@@ -804,13 +806,9 @@ function SearchScreen({
   reload,
 }) {
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const [catalogFilters, setCatalogFilters] = useState({ animal: '', type: '', cut: '' })
   const meatDepartment = activeCategory === 'meat'
   const hasDepartmentFilters = Boolean(activeCategory && activeCategory !== 'other')
-  useEffect(() => {
-    setCatalogFilters({ animal: '', type: '', cut: '' })
-  }, [activeCategory])
-  const catalogLevels = meatDepartment ? [['animal', 'Animal'], ['type', 'Product type'], ['cut', 'Exact cut']] : [['type', 'Product type'], ['cut', 'Variety']]
+  const catalogLevels = meatDepartment ? [['animal', 'Animal'], ['type', 'Product type'], ['cut', 'Exact cut']] : [['type', 'Category'], ['cut', 'Product type']]
   const catalogMatches = (item, levels = catalogLevels) => !hasDepartmentFilters || (matchesBrowseDepartment(item.category, activeCategory) && levels.every(([field]) => (
     !catalogFilters[field] || item.catalog_facets?.[field] === catalogFilters[field]
   )))
@@ -885,11 +883,13 @@ function SearchScreen({
           </button>
         ))}
       </div>
+      </div>
       {hasDepartmentFilters ? <div className="mt-3 space-y-2 rounded-xl border border-emerald-100 bg-white/80 p-3">
         {catalogLevels.map(([field, label], index) => {
-          const options = [...new Set([...availableProducts, ...availableReports]
-            .filter((item) => catalogMatches(item, catalogLevels.slice(0, index)))
-            .map((item) => item.catalog_facets?.[field]).filter(Boolean))].sort()
+          const options = [...new Set((searchData.catalog_facets || [])
+            .filter((facets) => catalogLevels.slice(0, index).every(([key]) => !catalogFilters[key] || facets[key] === catalogFilters[key]))
+            .map((facets) => facets[field]).filter(Boolean))].sort()
+          if (index > 0 && !catalogFilters[catalogLevels[index - 1][0]]) return null
           if (!options.length && !catalogFilters[field]) return null
           return <div key={field} className="flex flex-wrap items-center gap-2" role="group" aria-label={label}>
             <span className="w-full text-sm font-bold text-slate-700 sm:w-28">{label}</span>
@@ -905,6 +905,7 @@ function SearchScreen({
           </div>
         })}
       </div> : null}
+      <div className={filtersOpen ? 'block' : 'hidden sm:block'}>
       <div className="mt-3 grid gap-2 sm:grid-cols-4">
         <label className="filter-select-label">Category<select value={activeCategory} onChange={(event) => setActiveCategory(event.target.value)} className="filter-select"><option value="">All categories</option>{categories.map((category) => <option key={category.value} value={category.value}>{category.label}</option>)}</select></label>
         <label className="filter-select-label">Store<select value={activeStoreId} onChange={(event) => setActiveStoreId(event.target.value)} className="filter-select"><option value="">All stores</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select></label>
@@ -2203,10 +2204,14 @@ function ActivityList({ title, items, type }) {
 function StoreDetailScreen({ detail, loading, error, openProduct, onBack, addToCart }) {
   const store = detail?.store
   const [selectedCategory, setSelectedCategory] = useState('')
+  const [storeFacets, setStoreFacets] = useState({ animal: '', type: '', cut: '' })
+  useEffect(() => { setSelectedCategory(''); setStoreFacets({ animal: '', type: '', cut: '' }) }, [store?.id])
   const products = (detail?.products || []).filter(isRenderableProduct)
-  const availableCategories = categories.filter(({ value }) => products.some((product) => product.category === value))
+  const availableCategories = categories.filter(({ value }) => products.some((product) => matchesBrowseDepartment(product.category, value)))
   const category = availableCategories.some(({ value }) => value === selectedCategory) ? selectedCategory : ''
-  const visibleProducts = category ? products.filter((product) => product.category === category) : products
+  const departmentProducts = category ? products.filter((product) => matchesBrowseDepartment(product.category, category)) : products
+  const levels = category === 'meat' ? [['animal', 'Animal'], ['type', 'Product type'], ['cut', 'Cut']] : [['type', 'Category'], ['cut', 'Product type']]
+  const visibleProducts = category ? departmentProducts.filter(product => levels.every(([field]) => !storeFacets[field] || product.catalog_facets?.[field] === storeFacets[field])) : departmentProducts
   return <div className="mx-auto w-full max-w-6xl px-4 pt-5 sm:px-6">
     <button type="button" onClick={onBack} className="mb-4 rounded-full bg-white px-4 py-2 font-black ring-1 ring-slate-200">Back to stores</button>
     {loading ? <LoadingCard label="Loading current store prices..." /> : null}
@@ -2219,11 +2224,17 @@ function StoreDetailScreen({ detail, loading, error, openProduct, onBack, addToC
         <SectionHeader title="Latest prices" />
         <label className="filter-select-label mb-4 max-w-xs">
           Category
-          <select className="filter-select" value={category} onChange={(event) => setSelectedCategory(event.target.value)}>
+          <select className="filter-select" value={category} onChange={(event) => { setSelectedCategory(event.target.value); setStoreFacets({ animal: '', type: '', cut: '' }) }}>
             <option value="">All categories</option>
             {availableCategories.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
+        {category ? <div className="mb-4 flex flex-wrap gap-3">{levels.map(([field, label], index) => {
+          if (index > 0 && !storeFacets[levels[index - 1][0]]) return null
+          const options = [...new Set(departmentProducts.filter(product => levels.slice(0, index).every(([key]) => !storeFacets[key] || product.catalog_facets?.[key] === storeFacets[key])).map(product => product.catalog_facets?.[field]).filter(Boolean))].sort()
+          if (!options.length) return null
+          return <label key={field} className="filter-select-label">{label}<select className="filter-select" value={storeFacets[field]} onChange={event => setStoreFacets(previous => Object.fromEntries(levels.map(([key], level) => [key, level < index ? previous[key] : level === index ? event.target.value : ''])))}><option value="">All</option>{options.map(option => <option key={option}>{option}</option>)}</select></label>
+        })}</div> : null}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {visibleProducts.map((product) => <CatalogTile key={product.id} product={product} openProduct={openProduct} addToCart={addToCart} />)}
         </div>
@@ -2483,7 +2494,12 @@ function App() {
   const [searchTerm, setSearchTerm] = useState('')
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('')
   const [activeFilter, setActiveFilter] = useState('cheapest')
-  const [activeCategory, setActiveCategory] = useState('')
+  const [activeCategory, setCategoryState] = useState('')
+  const [catalogFilters, setCatalogFilters] = useState({ animal: '', type: '', cut: '' })
+  const setActiveCategory = useCallback((category) => {
+    setCategoryState(category)
+    setCatalogFilters({ animal: '', type: '', cut: '' })
+  }, [])
   const [priceMode, setPriceMode] = useState('')
   const [activeStoreId, setActiveStoreId] = useState('')
   const [sortMode, setSortMode] = useState('cheapest_unit_price')
@@ -2498,7 +2514,7 @@ function App() {
   const [browseState, setBrowseState] = useState({ loading: true, error: '' })
   const [homepageService, setHomepageService] = useState(fallbackHomepageService)
   const [homepageServiceState, setHomepageServiceState] = useState({ loading: true, error: '' })
-  const [searchData, setSearchData] = useState({ products: [], reports: [] })
+  const [searchData, setSearchData] = useState({ products: [], reports: [], catalog_facets: [] })
   const [searchState, setSearchState] = useState({ loading: false, error: '' })
   const [selectedProductId, setSelectedProductId] = useState(initialRouteRef.current.productId || null)
   const [productDetail, setProductDetail] = useState(null)
@@ -2663,21 +2679,25 @@ function App() {
     }
   }, [activeCategory])
 
+  const searchRequestId = useRef(0)
   const loadSearch = useCallback(async () => {
+    const requestId = ++searchRequestId.current
     setSearchState({ loading: true, error: '' })
     try {
       const params = new URLSearchParams()
       if (debouncedSearchTerm.trim()) params.set('q', debouncedSearchTerm.trim())
       if (activeCategory) params.set('category', activeCategory)
+      if (activeCategory) Object.entries(catalogFilters).forEach(([key, value]) => { if (value) params.set('catalog_' + key, value) })
       if (activeStoreId) params.set('store', activeStoreId)
       params.set('sort', activeFilter === 'verified' ? 'highest_confidence' : activeFilter === 'deals' ? 'newest_report' : sortMode)
       const data = await getJson(`/api/search?${params.toString()}`)
-      setSearchData({ products: data.products || [], reports: data.reports || [] })
+      if (requestId !== searchRequestId.current) return
+      setSearchData({ products: data.products || [], reports: data.reports || [], catalog_facets: data.catalog_facets || [] })
       setSearchState({ loading: false, error: '' })
     } catch (error) {
-      setSearchState({ loading: false, error: error.message })
+      if (requestId === searchRequestId.current) setSearchState({ loading: false, error: error.message })
     }
-  }, [activeCategory, activeFilter, activeStoreId, debouncedSearchTerm, sortMode])
+  }, [activeCategory, activeFilter, activeStoreId, debouncedSearchTerm, sortMode, catalogFilters])
 
   const loadProductDetail = useCallback(async () => {
     if (!selectedProductId) return
@@ -3023,6 +3043,8 @@ function App() {
             setActiveFilter={setActiveFilter}
             activeCategory={activeCategory}
             setActiveCategory={setActiveCategory}
+            catalogFilters={catalogFilters}
+            setCatalogFilters={setCatalogFilters}
             priceMode={priceMode}
             setPriceMode={setPriceMode}
             activeStoreId={activeStoreId}
