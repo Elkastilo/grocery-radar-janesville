@@ -319,7 +319,7 @@ async function fetchAldiFullCollection(fetchWindow, pageUrl, options={}) {
       best = data; lastCoverage = coverage;
       if (coverage.complete) { stop="retailer_end"; break; }
       if (coverage.errors) { stop="retailer_incomplete_response"; break; }
-      if (previous && coverage.unique_count <= previous.unique_count && coverage.missing_id_count >= previous.missing_id_count) { stop="retailer_window_not_expanding"; break; }
+      if (previous && coverage.unique_count <= previous.unique_count && coverage.unmatched_id_count >= previous.unmatched_id_count) { stop="retailer_window_not_expanding"; break; }
     } else { stop="retailer_window_shrank"; break; }
     if(requested>=cap){stop="safety_limit";break;}
     requested=Math.min(cap,Math.max(requested*2,coverage.expected_id_count||0));
@@ -332,7 +332,6 @@ async function fetchAldiFullCollection(fetchWindow, pageUrl, options={}) {
     const rows=[...(collection.items||[])];
     const before=new Set(rows.flatMap(rowItemIds));
     const pending=ids.filter(id=>!before.has(id)).slice(0,cap);
-    const known=new Set(rows.map(row=>String(row?.productId||row?.id||"")).filter(Boolean));
     let itemFailure=false;
     for(let offset=0;offset<pending.length&&rows.length<cap;offset+=20){
       if(Date.now()-started>=budget){itemFailure=true;stop="item_detail_time_budget";break;}
@@ -348,12 +347,13 @@ async function fetchAldiFullCollection(fetchWindow, pageUrl, options={}) {
           const existing=rows.findIndex(old=>String(old?.productId||old?.id||"")===key);
           if(existing>=0){rows[existing]={...row,...rows[existing],id:rows[existing].id||row.id};continue;}
           if(rows.length>=cap)break;
-          known.add(key);rows.push(row);recovered++;
+          rows.push(row);recovered++;
         }
       }catch(error){itemFailure=true;stop="item_detail_unavailable";break;}
     }
     best={...best,data:{...best.data,collectionProducts:{...collection,items:rows}}};
     lastCoverage=aldiCollectionCoverage(best,pageUrl,cap);
+    if(itemFailure)lastCoverage.complete=false;
     if(lastCoverage.complete&&!itemFailure)stop="retailer_end";
     else if(!itemFailure&&itemRequests)stop="item_details_partial";
   }
