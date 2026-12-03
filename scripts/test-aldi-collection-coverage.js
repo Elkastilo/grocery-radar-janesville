@@ -45,6 +45,19 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(suggestCatalogFacets({name:"Frozen chicken corn dogs"},"frozen").cut,"Corn Dogs");
  const adminSource=require("node:fs").readFileSync(require("node:path").join(__dirname,"../public/admin.js"),"utf8");
  assert.ok(adminSource.includes('preview.querySelector("[data-category-location-note] strong")'));
+ const {reviewedCatalogIdentity}=require("../src/catalogFacets");
+ const reviewedRow={id:42,status:"active",category:"snacks",display_name:"Unusual Candy Box",preferred_brand:"Example",default_size_text:"6 oz",product_attributes_json:JSON.stringify({import_classification:{version:3,department:"snacks",type:"Candy & Chocolate",cut:"Gummies"}})};
+ const knownMap=new Map([[42,reviewedRow]]);
+ const exact=[{type:"sku_retailer",confidence:"high",product_id:42}];
+ const fields={name:"Unusual Candy Box",brand:"Example",raw_size_text:"6 oz"};
+ assert.deepEqual(reviewedCatalogIdentity(fields,exact,knownMap),{department:"snacks",facets:{animal:"",type:"Candy & Chocolate",cut:"Gummies"},product_id:42});
+ assert.equal(reviewedCatalogIdentity({...fields,raw_size_text:"12 oz"},exact,knownMap),null);
+ assert.equal(reviewedCatalogIdentity({...fields,name:"Different Candy Box"},exact,knownMap),null);
+ assert.equal(reviewedCatalogIdentity({...fields,brand:"Another Brand"},exact,knownMap),null);
+ assert.equal(reviewedCatalogIdentity(fields,[{type:"name_brand_size",confidence:"medium",product_id:42}],knownMap),null);
+ assert.equal(reviewedCatalogIdentity(fields,[...exact,{type:"gtin",confidence:"high",product_id:43}],knownMap),null);
+ assert.equal(reviewedCatalogIdentity(fields,exact,new Map([[42,{...reviewedRow,status:"merged"}]])),null);
+ assert.equal(reviewedCatalogIdentity(fields,exact,new Map([[42,{...reviewedRow,product_attributes_json:JSON.stringify({import_classification:{version:2,department:"snacks",type:"Candy & Chocolate"}})}]])),null);
  const {isAldiFrozenCollection}=require("../src/groceryCategory");
  assert.equal(isAldiFrozenCollection("https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all"),true);
  assert.equal(isAldiFrozenCollection("https://www.aldi.us/store/aldi/collections/rc-more-frozen-snacks-51724"),true);
@@ -94,6 +107,59 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(snackProductIdentity({name:"Collectible Toy Blind Box"}),null);
  assert.equal(snackProductIdentity({name:"Vanilla Protein Pudding Mix"}),null);
  assert.equal(snackProductIdentity({name:"Peanut Butter Flavored Dog Treats"}),null);
+ const {specificRetailerDepartments}=require("../src/categoryImporter");
+ const taxonomyCases=[
+ ["Unfamiliar Item A","Snacks","refrigerated dips","prepared food"],
+ ["Unfamiliar Item B","Pantry","energy drinks","drinks"],
+ ["Unfamiliar Item C","Produce","canned vegetables","pantry"],
+ ["Unfamiliar Item D","Household","dog treats","pet"],
+ ["Unfamiliar Item E","Snacks","infant formula","baby"],
+ ["Unfamiliar Item F","Pantry","laundry detergent","household"],
+ ["Unfamiliar Item G","Snacks","refrigerated desserts","dairy"],
+ ["Unfamiliar Item H","Pantry","frozen meals","frozen"],
+ ["Unfamiliar Item I","Dairy","fresh seafood","meat"],
+ ["Unfamiliar Item J","Snacks","fresh bread","bakery"]
+ ];
+ assert.deepEqual(specificRetailerDepartments({product_type:"Chocolate Candy",category:"Snacks & Candy"}),["snacks"]);
+ assert.deepEqual(new Set(specificRetailerDepartments({product_type:"fresh fruit",category:"canned fruit"})),new Set(["produce","pantry"]));
+ // Adapter fixture uses retailer tracking properties; assert the exact taxonomy function independently.
+ for(const [name,department,product_type,expected] of taxonomyCases)assert.deepEqual(specificRetailerDepartments({name,department,product_type}),[expected]);
+ const {catalogClassification}=require("../src/categoryImporter");
+ for(const [name,department,product_type,expected] of taxonomyCases)assert.equal(catalogClassification({name,department,product_type},"aldi").catalog_category,expected);
+ const conflict=catalogClassification({name:"Park Street Deli Vanilla Protein Pudding Cup",product_type:"candy",department:"Snacks"},"aldi");
+ assert.equal(conflict.catalog_category,"dairy");assert.ok(conflict.classification_review_reason);
+ const soup=catalogClassification({name:"Chicken Noodle Soup",department:"Meat",product_type:"fresh chicken"},"aldi");
+ assert.equal(soup.catalog_category,"pantry");assert.equal(soup.catalog_facets.type,"Soups & Broths");assert.ok(soup.classification_review_reason);
+ const juice=catalogClassification({name:"Orange Juice",department:"Produce"},"aldi");
+ assert.equal(juice.catalog_category,"drinks");assert.equal(juice.catalog_facets.type,"Juice");
+ const chips=catalogClassification({name:"Nacho Cheese Tortilla Chips",department:"Dairy",product_type:"cheese"},"aldi");
+ assert.equal(chips.catalog_category,"snacks");assert.equal(chips.catalog_facets.type,"Chips");assert.ok(chips.classification_review_reason);
+ const unknownClass=catalogClassification({name:"Unfamiliar Item Z",department:"Snacks"},"aldi");
+ assert.ok(unknownClass.classification_review_reason);
+ const {identifyForm,descriptionForm,validateProductForm}=require("../src/productFormValidation");
+ const formCases=[
+ ["Vanilla Scented Candle","household"],["Chocolate Protein Shake","drinks"],["Peanut Butter Cookies","snacks"],["Blueberry Pancake Mix","pantry"],["Pumpkin Spice Coffee","drinks"],["Beef Flavored Dog Treats","pet"],["Chicken Noodle Soup","pantry"],["Peelable Gummy Cubes","snacks"]
+ ];
+ for(const [name,expected] of formCases){
+   assert.equal(identifyForm(name)?.department,expected,name);
+   for(const prefix of ["Example Brand","Limited Edition","Family Size","Premium"]){
+     const title=prefix+" "+name+" 6 oz";
+     assert.equal(identifyForm(title)?.department,expected,title);
+   }
+ }
+ assert.equal(descriptionForm("Ingredients include gummy bears"),null);
+ assert.equal(descriptionForm("Serve with peanut butter cookies"),null);
+ assert.equal(descriptionForm("These are peelable gummy cubes. Enjoy!").department,"snacks");
+ assert.ok(validateProductForm({name:"Vanilla Scented Candle"},"dairy",{type:"Cream"}).reason);
+ const unknownCandy=catalogClassification({name:"Mystery Gift Box",retailer_description:"These are peelable gummy cubes.",department:"Snacks"},"aldi");
+ assert.equal(unknownCandy.catalog_category,"snacks");assert.equal(unknownCandy.catalog_facets.type,"Candy & Chocolate");
+ const {mergeCategoryProductDetails,detailIdentityMatches}=require("../src/categoryImporter");
+ const mysteryListing={fields:{name:"Mystery Gift Box",price:3.29,product_url:"https://www.aldi.us/store/aldi/products/123-mystery-gift-box",catalog_category:"snacks",catalog_facets:null,classification_review_reason:"Unrecognized"},confidence:{name:"high",price:"high"},warnings:[]};
+ const detail={fields:{name:"Mystery Gift Box",price:4.99,retailer_description:"These are peelable gummy cubes."},confidence:{name:"high",price:"medium",retailer_description:"high"}};
+ const enriched=mergeCategoryProductDetails(mysteryListing,detail);
+ assert.equal(enriched.fields.price,3.29);assert.equal(enriched.fields.catalog_facets.type,"Candy & Chocolate");
+ assert.equal(detailIdentityMatches(mysteryListing.fields,{...detail.fields,name:"Another Product"}),false);
+ assert.equal(mergeCategoryProductDetails(mysteryListing,{...detail,fields:{...detail.fields,name:"Another Product"}}).fields.retailer_description,undefined);
  const frozenUrl="https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all";
  const examples=[
  ["Appetitos Mozzarella Cheese Sticks","Dairy","Appetizers & Snacks","Mozzarella Sticks"],

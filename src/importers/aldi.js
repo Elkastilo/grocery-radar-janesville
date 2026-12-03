@@ -197,6 +197,16 @@ function normalizeAldiItem(item, pageUrl) {
     100
   );
   const productId = normalizeRetailerText(item.productId || item.id, 100);
+  // Legacy platform IDs are not UPC/GTIN evidence. Only explicit barcode
+  // fields with a valid GS1 check digit may be exposed as a GTIN.
+  const gtin = [item.gtin,item.gtin8,item.gtin12,item.gtin13,item.gtin14,item.upc,item.ean,item.barcode].map(value=>typeof value==="string"?value.trim():"").find(value=>{
+    if(!/^(?:\d{8}|\d{12}|\d{13}|\d{14})$/.test(value))return false;
+    const digits=[...value].map(Number),check=digits.pop();
+    const sum=digits.reverse().reduce((total,digit,index)=>total+digit*(index%2===0?3:1),0);
+    return (10-sum%10)%10===check;
+  })||"";
+  const retailerDescription=normalizeRetailerText(typeof item.description==="string"?item.description:typeof item.productDescription==="string"?item.productDescription:"",500);
+
   const slug = normalizeRetailerText(item.evergreenUrl, 180);
   const slugSuffix = slug && slug.startsWith(`${productId}-`) ? slug.slice(productId.length + 1) : slug;
   const productUrl = canonicalUrl || normalizeProductUrl(`/store/aldi/products/${productId}${slugSuffix ? `-${slugSuffix}` : ""}`, pageUrl);
@@ -234,7 +244,7 @@ function normalizeAldiItem(item, pageUrl) {
       raw_size_text: packageInfo.raw_text,
       sell_quantity: null,
       sell_unit: "",
-      retailer_description: "",
+      retailer_description: retailerDescription,
       raw_price_text: normalizeRetailerText(itemPrice(item), 120),
       unit_price: parsePrice(unitPriceText),
       unit_price_unit: sourceUnit || unit,
@@ -253,11 +263,11 @@ function normalizeAldiItem(item, pageUrl) {
       image_url: image,
       product_url: productUrl,
       sku: productId,
-      gtin: normalizeRetailerText(item.legacyId || item.legacyV3Id, 40),
+      gtin,
       availability: normalizeRetailerText(item.availability?.available === false ? "out of stock" : "in stock", 40)
     },
-    confidence: { name: "high", brand: item.brandName ? "high" : "unknown", price: price === null ? "unknown" : "high", regular_price: regularPrice === null ? "unknown" : "high", raw_size_text: packageInfo.raw_text ? "high" : "unknown", quantity: packageInfo.raw_text ? "high" : "medium", item_size: packageInfo.item_size !== null ? "high" : "unknown", unit: packageInfo.unit || sourceUnit ? "high" : "medium", package_type: packageInfo.package_type ? "high" : "unknown", image_url: image ? "high" : "unknown", product_url: productUrl ? "high" : "unknown", sku: productId ? "high" : "unknown", gtin: item.legacyId ? "medium" : "unknown" },
-    field_origins: { name: "aldi_graphql_collection", brand: item.brandName ? "aldi_graphql_collection" : "", price: price === null ? "" : estimatedPackage ? "aldi_graphql_collection:verified_per_lb" : "aldi_graphql_collection", regular_price: regularPrice === null ? "" : estimatedPackage ? "aldi_graphql_collection:package_regular_divided_by_weight" : "aldi_graphql_collection", raw_size_text: packageInfo.raw_text ? "aldi_graphql_collection" : "", unit_price: unitPriceText ? "aldi_graphql_collection" : "", estimated_package_price: extra.estimated_package_price === null ? "" : "aldi_graphql_collection", per_lb_price: extra.per_lb_price === null ? "" : "aldi_graphql_collection", package_weight: extra.package_weight === null ? "" : "aldi_graphql_collection", discount_percent: extra.discount_percent === null ? "" : "aldi_graphql_collection", stock_status: extra.stock_status ? "aldi_graphql_collection" : "", department: extra.department ? "aldi_graphql_collection" : "", category: extra.category ? "aldi_graphql_collection" : "", subcategory: extra.subcategory ? "aldi_graphql_collection" : "", product_type: extra.product_type ? "aldi_graphql_collection" : "", image_url: image ? "aldi_graphql_collection" : "", product_url: "aldi_graphql_collection", sku: productId ? "aldi_graphql_collection" : "", gtin: item.legacyId ? "aldi_graphql_collection" : "" },
+    confidence: { name: "high", brand: item.brandName ? "high" : "unknown", price: price === null ? "unknown" : "high", regular_price: regularPrice === null ? "unknown" : "high", raw_size_text: packageInfo.raw_text ? "high" : "unknown", quantity: packageInfo.raw_text ? "high" : "medium", item_size: packageInfo.item_size !== null ? "high" : "unknown", unit: packageInfo.unit || sourceUnit ? "high" : "medium", package_type: packageInfo.package_type ? "high" : "unknown", image_url: image ? "high" : "unknown", product_url: productUrl ? "high" : "unknown", sku: productId ? "high" : "unknown", gtin: gtin ? "high" : "unknown" },
+    field_origins: { name: "aldi_graphql_collection", brand: item.brandName ? "aldi_graphql_collection" : "", price: price === null ? "" : estimatedPackage ? "aldi_graphql_collection:verified_per_lb" : "aldi_graphql_collection", regular_price: regularPrice === null ? "" : estimatedPackage ? "aldi_graphql_collection:package_regular_divided_by_weight" : "aldi_graphql_collection", raw_size_text: packageInfo.raw_text ? "aldi_graphql_collection" : "", unit_price: unitPriceText ? "aldi_graphql_collection" : "", estimated_package_price: extra.estimated_package_price === null ? "" : "aldi_graphql_collection", per_lb_price: extra.per_lb_price === null ? "" : "aldi_graphql_collection", package_weight: extra.package_weight === null ? "" : "aldi_graphql_collection", discount_percent: extra.discount_percent === null ? "" : "aldi_graphql_collection", stock_status: extra.stock_status ? "aldi_graphql_collection" : "", department: extra.department ? "aldi_graphql_collection" : "", category: extra.category ? "aldi_graphql_collection" : "", subcategory: extra.subcategory ? "aldi_graphql_collection" : "", product_type: extra.product_type ? "aldi_graphql_collection" : "", image_url: image ? "aldi_graphql_collection" : "", product_url: "aldi_graphql_collection", sku: productId ? "aldi_graphql_collection" : "", gtin: gtin ? "aldi_graphql_collection:explicit_barcode" : "" },
     methods_used: ["aldi_graphql_collection"], overall_confidence: price === null ? "medium" : "high", category_relevance: "high", selected_by_default: true,
     metadata: extra,
     warnings: [estimatedPackage && price === null ? "The estimated package total could not be verified against the per-pound price and weight; review the price basis." : price === null ? "Price was not present in the ALDI collection data." : "", priceConflict && price !== null ? "The ALDI source exposed conflicting current and regular prices." : "", image ? "" : "Image source was not present."].filter(Boolean)

@@ -319,6 +319,7 @@ function extractProduct(htmlInput, sourceUrl, stores = []) {
   if (best) {
     const confidence = best.method === "json_ld" ? "high" : "medium";
     for (const name of ["name", "brand", "variant", "category", "image_url", "sku", "gtin", "price", "regular_price", "price_conflict", "unit_price", "currency", "availability", "raw_price_text", "raw_size_text"]) applyField(result, name, best[name], confidence, best.method);
+    applyField(result, "retailer_description", best.description, confidence, best.method);
     for (const name of ["quantity", "item_size", "unit", "package_type"]) applyField(result, name, best.package[name], best.package.raw_text ? "medium" : "unknown", "size_normalization");
   }
 

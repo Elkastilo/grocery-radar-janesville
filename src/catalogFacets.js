@@ -133,6 +133,23 @@ function normalized(value) {
 }
 function classifyDepartmentProduct(fields, department) {
   if (department === "meat") return classifyMeat(fields.name);
+  const wholeTitle=normalized(fields.name);
+  const exactType=normalized(fields.product_type||fields.subcategory);
+  const result=(type,cut="")=>({animal:"",type,cut});
+  // Product form beats an ingredient, flavor, or packaging term.
+  if(department==="pantry"){
+    if(/\b(?:chicken noodle|tomato|vegetable|beef barley|lentil|cream of (?:chicken|mushroom)) soup\b/.test(wholeTitle)||/\b(?:bone broth|chicken broth|beef broth|vegetable broth|bouillon)\b/.test(wholeTitle))return result("Soups & Broths",/\bsoup\b/.test(wholeTitle)?"Soup":"Broth & Stock");
+    if(/\b(?:pasta|spaghetti|pizza|marinara) sauce\b/.test(wholeTitle))return result("Sauces & Condiments","Pasta Sauce");
+    if(/\b(?:cake|brownie|pancake|waffle|muffin|cookie) mix\b/.test(wholeTitle))return result("Baking Supplies","Baking Mixes");
+    if(/\b(?:canned|tinned)\b/.test(wholeTitle)&&/\b(?:tuna|salmon|sardines|mackerel)\b/.test(wholeTitle))return result("Canned & Jarred Foods","Fish");
+  }
+  if(department==="drinks"&&/\b(?:orange|apple|cranberry|grape|pineapple|tomato) juice\b/.test(wholeTitle)){
+    const variety=[["Orange Juice",/\borange juice\b/],["Apple Juice",/\bapple juice\b/],["Cranberry Juice",/\bcranberry juice\b/]].find(([,p])=>p.test(wholeTitle));
+    return result("Juice",variety?.[0]||"");
+  }
+  if(department==="dairy"&&(/^(?:refrigerated desserts?|refrigerated puddings?)$/.test(exactType)||/\brefrigerated pudding\b/.test(wholeTitle)))return result("Refrigerated Desserts",/\bpudding\b/.test(wholeTitle)?"Pudding":"");
+  if(department==="prepared food"&&/\b(?:hummus|tzatziki|spinach artichoke dip|street corn dip)\b/.test(wholeTitle))return result("Dips & Spreads",/\bhummus\b/.test(wholeTitle)?"Hummus":/\btzatziki\b/.test(wholeTitle)?"Tzatziki":"Dip");
+
   const identity=snackProductIdentity(fields);
   if(identity?.department===department) return identity.facets;
   if (department === "frozen") { const dessert=frozenDessertType(fields); if(dessert) return {animal:"",type:"Ice Cream & Desserts",cut:dessert}; }
@@ -152,4 +169,27 @@ function suggestCatalogFacets(fields = {}, department) {
   return classifyDepartmentProduct(fields, department);
 }
 
-module.exports = { cleanCatalogFacets, suggestCatalogFacets };
+
+// Reuse only uniquely identified, explicitly manager-reviewed product knowledge.
+// Duplicate candidates are advisory; name-only matches never qualify.
+function reviewedCatalogIdentity(fields={}, candidates=[], productsById=new Map()) {
+  const exact=candidates.filter(c=>c.confidence==="high"&&["gtin","sku_retailer","canonical_url"].includes(c.type)&&Number(c.product_id)>0);
+  const ids=[...new Set(exact.map(c=>Number(c.product_id)))];
+  if(ids.length!==1)return null;
+  const row=productsById.get(ids[0]);
+  if(!row||row.status!=="active")return null;
+  let saved;try{saved=JSON.parse(row.product_attributes_json||"{}").import_classification;}catch{return null;}
+  if(Number(saved?.version)<3||saved?.department!==row.category)return null;
+  const facets=cleanCatalogFacets(saved,row.category);
+  if(!facets?.type)return null;
+  // A retailer identifier may be reused. Require package/name/brand
+  // consistency rather than accepting a bare barcode at face value.
+  if(!normalized(fields.name)||normalized(fields.name)!==normalized(row.display_name))return null;
+  const incomingSize=normalized(fields.raw_size_text||fields.size_text),storedSize=normalized(row.default_size_text);
+  if(!incomingSize||!storedSize||incomingSize!==storedSize)return null;
+  const brand=normalized(fields.brand),storedBrand=normalized(row.preferred_brand);
+  if(brand&&storedBrand&&brand!==storedBrand)return null;
+  return {department:row.category,facets,product_id:ids[0]};
+}
+
+module.exports = { cleanCatalogFacets, suggestCatalogFacets, reviewedCatalogIdentity };

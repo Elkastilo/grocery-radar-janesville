@@ -8,7 +8,7 @@ const express = require("express");
 const bcrypt = require("bcrypt");
 const session = require("express-session");
 const multer = require("multer");
-const { cleanCatalogFacets, suggestCatalogFacets } = require("./src/catalogFacets");
+const { cleanCatalogFacets, suggestCatalogFacets, reviewedCatalogIdentity } = require("./src/catalogFacets");
 const { CLAIMS, ALLERGENS, productIntelligence, verifyAttributePayload, comparableWeightPrice, applyCategoryAlias } = require("./src/productIntelligence");
 let categoryAliases = [];
 const { classifyMeat } = require("./src/meatClassification");
@@ -557,8 +557,9 @@ function pendingCatalogFacets(input, department) {
     animal: input.catalog_animal, type: input.catalog_type, cut: input.catalog_cut
   }, department);
   const inferred = suggestCatalogFacets({ name: input.name || input.item_name }, department);
-  const facets = applyCategoryAlias(supplied || inferred,department,categoryAliases) || supplied || inferred;
-  return facets ? JSON.stringify({ department, version: 2, ...facets }) : null;
+  const chosen = supplied?.type ? supplied : inferred;
+  const facets = applyCategoryAlias(chosen,department,categoryAliases) || chosen;
+  return facets ? JSON.stringify({ department, version: input.confirm_classification === true && supplied?.type ? 3 : 2, ...facets }) : null;
 }
 
 function formatReport(row) {
@@ -18347,6 +18348,7 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
       }
       await enrichCategoryAnalysis(analysis, {
         stores,
+        enrichClassification: true,
         maxRequests: CATEGORY_ENRICHMENT_MAX_REQUESTS,
         concurrency: CATEGORY_ENRICHMENT_CONCURRENCY,
         fetchProductPage: (url) => safeRemoteFetch(url, { totalTimeoutMs: 8000 })
@@ -18357,9 +18359,24 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
     const classificationRules = await catalogClassificationRules();
     const matchDuplicates = createDuplicateMatcher(products,priorImports);
     if (analysis.url_type === "category") {
+      const reviewedRows=await all("SELECT id,display_name,preferred_brand,default_size_text,category,status,product_attributes_json FROM products WHERE status='active' AND CASE WHEN json_valid(product_attributes_json) THEN COALESCE(json_extract(product_attributes_json,'$.import_classification.version'),0) ELSE 0 END>=3");
+      const reviewedById=new Map(reviewedRows.map(row=>[Number(row.id),row]));
       analysis.products = analysis.products.map((item) => {
-        item = {...item,fields:applyCatalogRules(item.fields,classificationRules)};
         const duplicateCandidates = matchDuplicates(item.fields, analysis.retailer.store_id);
+        const reviewed=reviewedCatalogIdentity(item.fields,duplicateCandidates,reviewedById);
+        let classified=applyCatalogRules(item.fields,classificationRules);
+        let reviewReason=classified.classification_review_reason||"";
+        if(reviewed){
+          if(classified.catalog_category!==reviewed.department&&analysis.adapter==="aldi"&&isAldiFrozenCollection(analysis.source_url)){
+            reviewReason="Saved classification conflicts with the frozen collection. Verify the package and storage.";
+          }else{
+            classified={...classified,catalog_category:reviewed.department,catalog_facets:reviewed.facets,meat_classification:reviewed.department==="meat"?reviewed.facets:null,classification_source:"reviewed_exact_identity"};
+            classified.intelligence=productIntelligence({...classified,category:reviewed.department},reviewed.facets);
+            reviewReason="";
+          }
+        }
+        if(!classified.catalog_facets?.type||classified.catalog_category==="other")reviewReason=reviewReason||"Unrecognized product type; review the retailer evidence.";
+        item={...item,fields:{...classified,classification_review_reason:reviewReason}};
         return {
           ...item,
           location: analysis.adapter === "aldi" ? analysis.location : item.location,
@@ -18501,6 +18518,10 @@ app.post("/api/admin/product-url-imports/batch", requireAdminAccess, requireLogg
       const normalizedOverallConfidence = currentPrice === null && input.overall_confidence === "high" ? "medium" : input.overall_confidence || "low";
       const draft = cleanImportRowDraft({ ...input, price: currentPrice ?? "", regular_price: regularPrice ?? "", sale_price: input.sale_price ?? inferredSale, ...urlImportPriceFields(input, currentPrice), item_name: input.name || input.item_name, store_id: itemStore.id, proof_type: "no_photo", source_url: input.product_url || categorySourceUrl, source_title: input.name || input.item_name, source_checked_at: request.body.source_timestamp || now, extraction_confidence: normalizedOverallConfidence, status: "ready_for_review" });
       if (!draft.item_name) throw Object.assign(new Error("Every selected product needs a name."), { statusCode: 400 });
+      const reviewedFacets=cleanCatalogFacets({animal:input.catalog_animal,type:input.catalog_type,cut:input.catalog_cut},draft.category);
+      const inferredFacets=suggestCatalogFacets({name:draft.item_name},draft.category);
+      if(draft.category==="other"||!(reviewedFacets?.type||inferredFacets?.type))throw Object.assign(new Error("Choose a valid department and product type before approving this category import."),{statusCode:400});
+
       let itemSourceUrl;
       try { itemSourceUrl = validateRemoteUrl(draft.source_url).toString(); }
       catch { throw Object.assign(new Error(`Product source URL is invalid for ${draft.item_name}.`), { statusCode: 400 }); }
@@ -18619,11 +18640,9 @@ app.post("/api/admin/product-url-imports/:id/approve", requireAdminAccess, requi
 
   const approval = await approvePriceImportRow(imported.row_id, request.adminUser, { forceProductId, forceNewProduct, matchUrlImportDetails: Boolean(forceProductId) });
   const reviewedCategory = approval.row?.category;
-  if (forceProductId && CATEGORIES.includes(reviewedCategory) && reviewedCategory !== "other") {
-    await run("UPDATE products SET category=?,updated_by=?,updated_at=? WHERE id=? AND status != 'merged' AND category != ? AND (CASE WHEN json_valid(product_attributes_json) THEN COALESCE(json_extract(product_attributes_json,'$.import_classification.version'),0) ELSE 0 END)<3",
-      [reviewedCategory, request.adminUser.id, new Date().toISOString(), forceProductId, reviewedCategory]);
-  }
-  if (imported.catalog_facets_json && reviewedCategory && reviewedCategory !== "other") {
+  // Price refreshes must not recategorize an existing product. Classification
+  // repair is a separate, explicitly reviewed manager action.
+  if (!forceProductId && imported.catalog_facets_json && reviewedCategory && reviewedCategory !== "other") {
     await run(`UPDATE products SET product_attributes_json = json_set(
       CASE WHEN json_valid(product_attributes_json) THEN product_attributes_json ELSE '{}' END,
       '$.import_classification', json(?)), updated_by=?, updated_at=?
@@ -20213,30 +20232,37 @@ function applyCatalogRules(fields,rules) {
 // Read-only audit: use the latest approved import's collection evidence, not a
 // guessed product name, and never override manager-reviewed classifications.
 app.get("/api/admin/catalog-intelligence/frozen-audit",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
-  const rows=await all("SELECT p.id,p.display_name,p.category,p.default_size_text,p.preferred_brand,p.default_storage_condition,p.product_attributes_json,i.fetched_url FROM products p JOIN product_url_imports i ON i.id=(SELECT MAX(j.id) FROM product_url_imports j WHERE j.approved_product_id=p.id AND j.approval_status='approved') WHERE p.status='active' ORDER BY p.display_name,p.id");
-  const suggestions=[];
+  const rows=await all("SELECT p.id,p.display_name,p.category,p.default_size_text,p.preferred_brand,p.default_storage_condition,p.product_attributes_json,i.fetched_url FROM products p LEFT JOIN product_url_imports i ON i.id=(SELECT MAX(j.id) FROM product_url_imports j WHERE j.approved_product_id=p.id AND j.approval_status='approved') WHERE p.status='active' ORDER BY p.display_name,p.id");
+  const suggestions=[],unresolved=[];
+  const rules=await catalogClassificationRules();
   for(const row of rows){
-    let source;try{source=new URL(row.fetched_url);}catch{continue;}
-    if(source.protocol!=="https:"||!["aldi.us","www.aldi.us"].includes(source.hostname))continue;
-    const frozen=isAldiFrozenCollection(row.fetched_url);
-    const snacks=/^\/store\/aldi\/collections\/rc-(?:all-snacks-candy|snacks-candy(?:-all)?|more-snacks(?:-[a-z0-9]+)*)(?:-\d+)?\/?$/.test(source.pathname);
-    if(!frozen&&!snacks)continue;
     const saved=parseMetadataJson(row.product_attributes_json).import_classification;
-    if(Number(saved?.version)>=3)continue;
     const previous=publicCatalogFacets(row,row.display_name)||{};
-    const storage=productIntelligence(row,previous)?.storage;
+    if(Number(saved?.version)>=3&&saved?.department===row.category&&previous.type)continue;
+    let source;try{source=new URL(row.fetched_url);}catch{}
+    const aldi=source?.protocol==="https:"&&["aldi.us","www.aldi.us"].includes(source.hostname);
+    const frozen=aldi&&isAldiFrozenCollection(row.fetched_url);
+    const snacks=aldi&&/^\/store\/aldi\/collections\/rc-(?:all-snacks-candy|snacks-candy(?:-all)?|more-snacks(?:-[a-z0-9]+)*)(?:-\d+)?\/?$/.test(source.pathname);
     const identity=snacks?snackProductIdentity({name:row.display_name}):null;
-    if(!frozen&&!identity)continue;
-    const department=frozen?"frozen":identity.department;
-    if(department==="frozen"&&((storage?.source==="staff_verified_label"&&storage.value!=="Frozen")||/\b(?:refrigerated|shelf.stable|ambient|fresh|keep dry)\b/i.test(row.default_storage_condition||"")))continue;
-    if(department!=="frozen"&&(storage?.source==="staff_verified_label"&&storage.value==="Frozen"||/\bfrozen\b/i.test(row.default_storage_condition||"")))continue;
-    const inferred=frozen?suggestCatalogFacets({name:row.display_name},department):identity.facets;
-    const next=applyCategoryAlias(inferred,department,categoryAliases)||inferred;
-    if(!next?.type||(row.category===department&&previous.type===next.type&&(previous.cut||"")===(next.cut||"")))continue;
-    suggestions.push({id:row.id,name:row.display_name,brand:row.preferred_brand,size:row.default_size_text,from_department:row.category,from_type:previous.type||"",from_cut:previous.cut||"",department,type:next.type,cut:next.cut||"",source_url:row.fetched_url});
+    const department=frozen?"frozen":identity?.department||row.category;
+    const storage=productIntelligence(row,previous)?.storage;
+    const storageConflict=department==="frozen"&&((storage?.source==="staff_verified_label"&&storage.value!=="Frozen")||/\b(?:refrigerated|shelf.stable|ambient|fresh|keep dry)\b/i.test(row.default_storage_condition||""))||department!=="frozen"&&(storage?.source==="staff_verified_label"&&storage.value==="Frozen"||/\bfrozen\b/i.test(row.default_storage_condition||""));
+    const inferred=identity&&!frozen?identity.facets:suggestCatalogFacets({name:row.display_name},department);
+    const classified=applyCatalogRules({name:row.display_name,catalog_category:department,catalog_facets:inferred},rules);
+    const next=classified.catalog_facets;
+    if(storageConflict||!next?.type||department==="other"){
+      unresolved.push({id:row.id,name:row.display_name,department:row.category,reason:storageConflict?"Storage evidence conflicts":"Unrecognized product type"});
+      continue;
+    }
+    // Only change departments on supported collection/identity evidence.
+    // Else propose filling missing facets within the existing department,
+    // rather than relabeling a product based on an ingredient word.
+    if(!frozen&&!identity&&previous.type)continue;
+    if(row.category===department&&previous.type===next.type&&(previous.cut||"")===(next.cut||""))continue;
+    suggestions.push({id:row.id,name:row.display_name,brand:row.preferred_brand,size:row.default_size_text,from_department:row.category,from_type:previous.type||"",from_cut:previous.cut||"",department,type:next.type,cut:next.cut||"",animal:next.animal||"",source_url:source?.protocol==="https:"?source.href:""});
   }
   response.setHeader("Cache-Control","no-store");
-  response.json({total:suggestions.length,suggestions:suggestions.slice(0,100),note:"Latest approved ALDI frozen or snack collection; recognized product identities only. Manager-reviewed classifications and conflicting storage evidence are excluded. Review each product before applying changes."});
+  response.json({total:suggestions.length,suggestions:suggestions.slice(0,100),unresolved_total:unresolved.length,unresolved:unresolved.slice(0,100),note:"All active products scanned. Cross-department moves require supported ALDI collection or product identity evidence. Missing product types can be suggested within existing departments. Conflicts and unknowns remain for review."});
 }));
 app.post("/api/admin/catalog-intelligence/classification-preview",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
   const department=cleanText(request.body.department,40),items=request.body.items;
