@@ -32,5 +32,18 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(frozenDessertType({name:"Strawberry Fruit Bars",department:"Snacks"}),"");
  assert.equal(frozenDessertType({name:"Vanilla Cookie Sandwiches",department:"Snacks"}),"");
  assert.equal(frozenDessertType({name:"Fresh Strawberries",collection_context:"rc-more-ice-cream-14321"}),"");
+ const {suggestCatalogFacets}=require("../src/catalogFacets");
+ const {inferGroceryCategory}=require("../src/groceryCategory");
+ const cornDogUrl="https://www.aldi.us/store/aldi/collections/rc-corn-dogs-59010";
+ const cornDogItem={...item(91,"Bremer Corn Dogs - 6 Count"),size:"16 oz",department:"Frozen Foods",price:{viewSection:{itemCard:{priceString:"$3.75"}}}};
+ const cornDog=extractCategory("<title>Corn Dogs</title>",cornDogUrl,[{id:1,name:"ALDI Janesville",city:"Janesville",state:"WI"}],50,{aldiCollection:reply([cornDogItem],false),aldiContext:{postalCode:"53546",city:"Janesville",source:"configured_janesville"}}).products[0].fields;
+ assert.equal(cornDog.catalog_category,"frozen");
+ assert.deepEqual(cornDog.catalog_facets,{animal:"",type:"Appetizers & Snacks",cut:"Corn Dogs"});
+ assert.equal(cornDog.price,3.75);assert.equal(cornDog.raw_size_text,"16 oz");
+ assert.equal(inferGroceryCategory("Bremer Mini Corn Dogs"),"frozen");
+ assert.deepEqual(suggestCatalogFacets({name:"Frozen Sweet Corn"},"frozen"),{animal:"",type:"Frozen Vegetables",cut:"Corn"});
+ assert.equal(suggestCatalogFacets({name:"Frozen chicken corn dogs"},"frozen").cut,"Corn Dogs");
+ const adminSource=require("node:fs").readFileSync(require("node:path").join(__dirname,"../public/admin.js"),"utf8");
+ assert.ok(adminSource.includes('preview.querySelector("[data-category-location-note] strong")'));
  console.log("ALDI full collection coverage, bounded retries, missing IDs, duplicate diagnostics, and frozen dessert classification tests passed.");
 })().catch(e=>{console.error(e);process.exitCode=1});
