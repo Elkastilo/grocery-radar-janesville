@@ -9816,16 +9816,21 @@ app.get("/api/product-images/:id/file", asyncRoute(async (request, response) => 
 async function priceHistoryForProduct(product) {
   if (!product?.id) return { sufficient_history: false, observation_count: 0, minimum_observations: DEAL_HISTORY_MIN_OBSERVATIONS, message: "Not enough price history yet" };
   const since = new Date(Date.now() - DEAL_HISTORY_WINDOW_DAYS * 86400000).toISOString();
-  const rows = await all(`SELECT id, store_id, price, comparison_price, comparison_unit, unit, size_text, price_type, promotion_conditions, display_offer_text, status, source_date, reviewed_at, submitted_at, valid_from_date, valid_through_date
-    FROM price_reports WHERE product_id = ? AND status IN ('approved','expired') AND datetime(COALESCE(NULLIF(source_date,''), NULLIF(reviewed_at,''), submitted_at)) >= datetime(?) ORDER BY datetime(COALESCE(NULLIF(source_date,''), NULLIF(reviewed_at,''), submitted_at)) ASC`, [product.id, since]);
-  const targetUnit = String(product.default_unit || "").toLowerCase();
+  const rows = await all(`SELECT pr.*, stores.name AS store_name FROM price_reports pr JOIN stores ON stores.id=pr.store_id JOIN users ON users.id=pr.user_id WHERE pr.product_id = ? AND pr.status IN ('approved','expired') AND stores.active=1 AND COALESCE(users.account_status,'active') NOT IN ('suspended','banned','deleted','deactivated') AND COALESCE(pr.dispute_count,0)=0 AND datetime(COALESCE(NULLIF(pr.source_date,''), NULLIF(pr.reviewed_at,''), pr.submitted_at)) >= datetime(?) ORDER BY datetime(COALESCE(NULLIF(pr.source_date,''), NULLIF(pr.reviewed_at,''), pr.submitted_at)) ASC`, [product.id, since]);
   const targetSize = String(product.default_size_text || "").trim().toLowerCase();
-  const comparable = rows.filter((row) => {
-    const unit = String(row.comparison_unit || row.unit || "").toLowerCase();
-    if (targetUnit && unit !== targetUnit) return false;
-    if (["each", "package"].includes(unit) && targetSize && row.size_text && String(row.size_text).trim().toLowerCase() !== targetSize) return false;
-    return Number.isFinite(Number(row.comparison_price ?? row.price));
-  });
+  const basis = row => String(row.comparison_unit || row.unit || "").toLowerCase();
+  const distinctUnits = [...new Set(rows.map(basis).filter(Boolean))];
+  const targetUnit = distinctUnits.length===1 ? distinctUnits[0] : String(product.default_unit || "").toLowerCase();
+  const isComparable = row => {
+    const unit=basis(row), size=String(row.size_text||"").trim().toLowerCase();
+    if (!targetUnit || unit !== targetUnit) return false;
+    if (["each","package"].includes(unit) && (!targetSize || !size || size!==targetSize)) return false;
+    // Conditional offers must never be confused with ordinary prices.
+    if (!["regular","sale","weekly_ad","markdown"].includes(normalizePriceType(row.price_type)) || (row.promotion_conditions && String(row.promotion_conditions).trim())) return false;
+    const value=Number(row.comparison_price ?? row.price);
+    return Number.isFinite(value) && value>0;
+  };
+  const comparable = rows.filter(isComparable);
   const observations = [];
   const seen = new Set();
   for (const row of comparable) {
@@ -9834,17 +9839,18 @@ async function priceHistoryForProduct(product) {
     const key = `${observedDate}:${row.store_id}:${value}`;
     if (!observedDate || seen.has(key)) continue;
     seen.add(key);
-    observations.push({ date: observedDate, price: value, store_id: row.store_id, price_type: normalizePriceType(row.price_type), conditions: row.promotion_conditions || row.display_offer_text || "" });
+    observations.push({ date: observedDate, price: value, store_id: row.store_id, store_name: row.store_name, price_type: normalizePriceType(row.price_type), conditions: row.promotion_conditions || row.display_offer_text || "" });
   }
   const distinctDates = new Set(observations.map((item) => item.date)).size;
   if (observations.length < DEAL_HISTORY_MIN_OBSERVATIONS || distinctDates < 3) return { sufficient_history: false, observation_count: observations.length, distinct_date_count: distinctDates, minimum_observations: DEAL_HISTORY_MIN_OBSERVATIONS, window_days: DEAL_HISTORY_WINDOW_DAYS, message: "Not enough price history yet" };
   const values = observations.map((item) => item.price).sort((a, b) => a - b);
   const middle = Math.floor(values.length / 2);
   const typical = values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
-  const current = await get(`SELECT COALESCE(comparison_price, unit_price, price) AS value FROM price_reports WHERE product_id = ? AND ${publicPriceEligibilitySql("price_reports")} ORDER BY COALESCE(comparison_price, unit_price, price), submitted_at DESC LIMIT 1`, [product.id]);
-  const currentValue = current?.value == null ? null : Number(current.value);
+  const currentRows = await all(`SELECT pr.* FROM price_reports pr JOIN stores ON stores.id=pr.store_id JOIN users ON users.id=pr.user_id WHERE pr.product_id=? AND ${publicPriceEligibilitySql("pr")} AND stores.active=1 AND COALESCE(users.account_status,'active') NOT IN ('suspended','banned','deleted','deactivated') AND COALESCE(pr.dispute_count,0)=0`,[product.id]);
+  const currentValues=currentRows.filter(isComparable).map(row=>Number(row.comparison_price??row.price));
+  const currentValue=currentValues.length?Math.min(...currentValues):null;
   const differencePercent = currentValue == null || !typical ? null : Number((((currentValue - typical) / typical) * 100).toFixed(1));
-  let label = "Near recent typical price";
+  let label = currentValue==null ? "No current comparable price" : "Near recent typical price";
   if (differencePercent != null && differencePercent <= -5) label = currentValue <= values[0] ? "Lowest recently observed" : "Below recent typical price";
   else if (differencePercent != null && differencePercent >= 5) label = "Above recent typical price";
   return { sufficient_history: true, observation_count: observations.length, distinct_date_count: distinctDates, window_days: DEAL_HISTORY_WINDOW_DAYS, recent_typical_price: Number(typical.toFixed(2)), current_price: currentValue, difference_percent: differencePercent, recent_low: values[0], recent_high: values.at(-1), label, observations: observations.slice(-24), comparability: { unit: targetUnit || "report unit", size_text: targetSize || "compatible report size" } };
