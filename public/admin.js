@@ -4368,7 +4368,7 @@ function importerRowReadiness(row) {
   if (row.dataset.retailerRecognized === "false") reasons.push("retailer_required");
   if (row.dataset.retailerId === "aldi" && row.dataset.storeSourceConfirmed !== "true") reasons.push("location_confirmation_required");
   if (row.dataset.hasDuplicates === "true" && !["use_existing", "create_separate"].includes(values.duplicate_decision)) reasons.push("duplicate_decision_required");
-  if (row.hasAttribute("data-category-product")) {
+  if (row.dataset.categoryProduct !== undefined) {
     if (!values.category || values.category==="other" || !String(values.catalog_type||"").trim()) reasons.push("classification_required");
     if (row.dataset.classificationConflict==="true" && values.confirm_classification!==true) reasons.push("classification_confirmation_required");
   }
@@ -4616,13 +4616,15 @@ function renderCategoryUrlPreview(data) {
       <div class="importer-location-note"><label><span>Batch department (selected products only)</span><select data-batch-department><option value="">Choose department</option>${importerCategoryOptions("").replace(/ selected(?=>)/g,"")}</select></label> <button type="button" class="secondary-button" data-batch-classify>Reclassify selected</button><p data-batch-classify-status role="status" aria-live="polite">Recalculates product types for the selected department without publishing.</p></div>
       <div class="importer-table-head" aria-hidden="true"><span></span><span>Image</span><span>Product</span><span>Current price</span><span>Store & location</span><span>Duplicate</span><span>Actions</span></div>
       <div class="importer-product-list" data-category-products>${productRows || '<div class="empty-state">No listing products were detected.</div>'}</div>
-      <div class="importer-save-bar"><div class="importer-save-summary" aria-live="polite"><strong><span data-selected-count>0</span> selected</strong><span>Ready: <b data-ready-count>0</b></span><span>Needs details: <b data-needs-details-count>0</b></span><span>Confirm store: <b data-needs-store-count>0</b></span><span>Possible duplicates: <b data-duplicate-count>0</b></span><span>Images ready: <b data-image-ready-count>0</b></span></div><div class="importer-save-actions"><button class="quiet-button" type="button" data-product-url-cancel>Cancel</button><button class="primary-button" type="submit" data-import-save-bottom>Approve selected</button></div></div>
+      <div class="importer-save-bar"><div class="importer-save-summary" aria-live="polite"><strong><span data-selected-count>0</span> selected</strong><span>Ready: <b data-ready-count>0</b></span><span>Needs details: <b data-needs-details-count>0</b></span><span>Classification review: <b data-classification-review-count>0</b></span><span>Confirm store: <b data-needs-store-count>0</b></span><span>Possible duplicates: <b data-duplicate-count>0</b></span><span>Images ready: <b data-image-ready-count>0</b></span></div><div class="importer-save-actions"><button class="quiet-button" type="button" data-product-url-cancel>Cancel</button><button class="primary-button" type="submit" data-import-save-bottom>Approve selected</button></div></div>
       <div class="importer-progress" data-import-progress hidden role="status" aria-live="polite"><span class="importer-spinner" aria-hidden="true"></span><div><strong>Approving products…</strong><span data-import-progress-text>Preparing selected products and safe images.</span></div></div>
     </form>`;
   const updateSummary = () => {
     const selectedCards = [...preview.querySelectorAll("[data-category-product]")].filter((card) => !card.classList.contains("is-approved") && card.querySelector('input[name="selected"]')?.checked);
     const duplicates = selectedCards.filter((card) => importerRowReadiness(card).reasons.includes("duplicate_decision_required")).length;
     const ready = selectedCards.filter((card) => importerRowReadiness(card).ready).length;
+    const classificationReview=selectedCards.filter(card=>importerRowReadiness(card).reasons.some(reason=>reason==="classification_required"||reason==="classification_confirmation_required")).length;
+    preview.querySelectorAll("[data-classification-review-count]").forEach(node=>node.textContent=String(classificationReview));
     const needsDetails = selectedCards.filter((card) => importerRowReadiness(card).reasons.some((reason) => !["location_confirmation_required", "duplicate_decision_required"].includes(reason))).length;
     const needsStore = selectedCards.filter((card) => importerRowReadiness(card).reasons.includes("location_confirmation_required")).length;
     preview.querySelectorAll("[data-needs-store-count]").forEach((node) => { node.textContent = String(needsStore); });
