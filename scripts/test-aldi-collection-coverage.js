@@ -64,5 +64,27 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(openEnded.__aldiCoverage.complete,false);assert.equal(openEnded.__aldiCoverage.recovered_count,12);
  const query=new URL(require("../src/importers/aldi").aldiItemsRequest({shopId:"31930",zoneId:"797",postalCode:"53546"},allIds.slice(20)));
  assert.equal(query.hostname,"www.aldi.us");assert.equal(query.searchParams.get("operationName"),"Items");assert.deepEqual(JSON.parse(query.searchParams.get("variables")).ids,allIds.slice(20));
+ const examples=[
+ ["Season's Choice Gourmet Onion Ring","Appetizers & Snacks","Onion Rings","Produce"],
+ ["Appetitos Mozzarella Cheese Sticks","Appetizers & Snacks","Mozzarella Sticks","Dairy"],
+ ["Simply Nature Gluten Free Broccoli Bites","Appetizers & Snacks","Broccoli Bites","Produce"],
+ ["Casa Mamita Chicken & Cheddar Cheese Taquitos - 15 Count","Burritos & Mexican Foods","Taquitos","Dairy"],
+ ["Simply Nature Gluten Free Sweet Potato Bites","Appetizers & Snacks","Sweet Potato Bites","Frozen Foods"],
+ ["Season's Choice Eggplant Cutlets/Fries, Fries","Appetizers & Snacks","Eggplant Fries & Cutlets","Frozen Foods"]
+ ];
+ const appetizerUrl="https://www.aldi.us/store/aldi/collections/rc-frozen-appetizers";
+ const appetizerRows=extractCategory("<title>Frozen appetizers</title>",appetizerUrl,[{id:1,name:"ALDI Janesville",city:"Janesville",state:"WI"}],50,{aldiCollection:reply(examples.map(([name,,,department],i)=>({...item("app-"+i,name),department})),false),aldiContext:{postalCode:"53546",city:"Janesville",source:"configured_janesville"}}).products;
+ for(const [i,[name,type,cut]] of examples.entries()){assert.equal(appetizerRows[i].fields.catalog_category,"frozen",name);assert.deepEqual(appetizerRows[i].fields.catalog_facets,{animal:"",type,cut},name);}
+ const {finishedProductClassification}=require("../src/groceryCategory");
+ for(const name of ["Fresh Broccoli","Yellow Onions","Mozzarella String Cheese","Onion Ring Chips","Corn Dog Batter Mix","Fresh Strawberries","Sweet Potatoes"])assert.equal(finishedProductClassification({name}),null,name);
+ assert.equal(finishedProductClassification({name:"Mozzarella Sticks",department:"Dairy"}),null);
+ assert.equal(finishedProductClassification({name:"Mozzarella Sticks",department:"Frozen Foods"}).facets.cut,"Mozzarella Sticks");
+ assert.equal(finishedProductClassification({name:"Hot Prepared Onion Rings",department:"Deli"}),null);
+ assert.equal(inferGroceryCategory("Fresh Broccoli"),"produce");
+ assert.equal(inferGroceryCategory("Mozzarella String Cheese"),"dairy");
+ assert.ok(adminSource.includes("Apply reviewed corrections"));
+ const serverSource=require("node:fs").readFileSync(require("node:path").join(__dirname,"../server.js"),"utf8");
+ assert.match(serverSource,/classification-audit",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission\("manage"\)/);
+ assert.ok(serverSource.includes("if(Number(saved?.version)>=3){reviewed++;continue;}"));
  console.log("ALDI full collection coverage, bounded retries, missing IDs, duplicate diagnostics, and frozen dessert classification tests passed.");
 })().catch(e=>{console.error(e);process.exitCode=1});
