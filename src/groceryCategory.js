@@ -112,12 +112,14 @@ function petProductIdentity(fields={}) {
   const name=norm(fields.name);
   const context=norm([fields.department,fields.category,fields.subcategory,fields.product_type,fields.collection_context].filter(Boolean).join(" "));
   const brand=norm(fields.brand);
+  let sourceSlug="";
+  try { const url=new URL(fields.product_url); if(url.protocol==="https:"&&["www.aldi.us","aldi.us"].includes(url.hostname)&&/^\/store\/aldi\/products\/[^/]+\/?$/.test(url.pathname)) sourceSlug=norm(url.pathname); } catch {}
   const trusted=/\b(?:heart to tail|pure being)\b/.test(name+" "+brand)||/\b(?:pet supplies|pet food|dog food|cat food|dog treats|cat treats|cat litter|rc all pet supplies|rc dogs|rc cats|rc more pet supplies)\b/.test(context);
   const dog=/\b(?:dogs?|pupp(?:y|ies)|canine)\b/.test(name.replace(/\b(?:hot|corn) dogs?\b/g,""));
   const cat=/\b(?:cats?|kittens?|kitty|feline)\b/.test(name);
   const pet=/\bpets?\b/.test(name);
   if(!name||(!trusted&&!dog&&!cat&&!pet))return null;
-  const contextDog=trusted&&/\b(?:dogs?|puppies|dog food|dog treats)\b/.test(context),contextCat=trusted&&/\b(?:cats?|kittens|cat food|cat treats)\b/.test(context);
+  const contextDog=trusted&&/\b(?:dogs?|puppies|dog food|dog treats)\b/.test(context+" "+sourceSlug),contextCat=trusted&&/\b(?:cats?|kittens|cat food|cat treats)\b/.test(context+" "+sourceSlug);
   const species=dog&&!cat?"Dog":cat&&!dog?"Cat":!dog&&!cat&&contextDog&&!contextCat?"Dog":!dog&&!cat&&contextCat&&!contextDog?"Cat":"Pet";
   const result=(type,cut="")=>({department:"pet",facets:{animal:"",type,cut}});
   // Accessories are sold objects, not the food named on their packaging.
@@ -137,7 +139,6 @@ function petProductIdentity(fields={}) {
     return result(type,cut);
   }
   if(/\b(?:food|kibble|entrees?|pate|meal toppers?)\b/.test(name)&&(dog||cat||pet||trusted)){
-    const sourceSlug=norm(String(fields.product_url||"").replace(/^https?:\/\/[^/]+/i,"").split("?")[0]);
     const foodEvidence=norm([fields.product_type,fields.subcategory].filter(Boolean).join(" "));
     const cut=/\b(?:toppers?|mix ins?)\b/.test(name)?"Food Toppers":/\b(?:wet|canned|pate|gravy|savory juices|entrees?|broth)\b/.test(name)||/\b(?:wet dog food|wet cat food|wet pet food)\b/.test(sourceSlug+" "+foodEvidence)||/^wet food$/.test(foodEvidence)?"Wet Food":/\b(?:dry|kibble)\b/.test(name)||/\b(?:dry dog food|dry cat food|dry pet food)\b/.test(sourceSlug+" "+foodEvidence)||/^dry food$/.test(foodEvidence)?"Dry Food":/\b(?:freeze dried|frozen|fresh food|refrigerated)\b/.test(name)?"Fresh & Frozen Food":"";
     return result(species+" Food",cut);
