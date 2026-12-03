@@ -1,5 +1,5 @@
 const CONFIDENCE = Object.freeze({ unknown: 0, low: 1, medium: 2, high: 3 });
-const { RETAILERS, retailerDefinition } = require("./importers/registry");
+const { RETAILERS, retailerDefinition, isMinnesotaFestival } = require("./importers/registry");
 const DOMAIN_RETAILERS = Object.freeze(RETAILERS.filter((entry) => entry.domains.length).map((entry) => ({ domains: entry.domains, names: [entry.label.toLowerCase(), entry.id] })));
 
 function text(value, limit = 500) {
@@ -262,6 +262,7 @@ function applyField(result, name, value, confidence, method) {
 
 function detectRetailer(urlInput, structuredName, stores = []) {
   const hostname = new URL(urlInput).hostname.toLowerCase().replace(/^www\./, "");
+  if (isMinnesotaFestival(urlInput)) return { hostname, recognized: false, retailer: "", retailer_name: "", store_id: null, adapter: "generic", capabilities: null };
   const definition = retailerDefinition(urlInput);
   const mapping = DOMAIN_RETAILERS.find((entry) => entry.domains.some((domain) => hostname === domain || hostname.endsWith(`.${domain}`)));
   const names = [...(mapping?.names || []), text(structuredName, 120).toLowerCase()].filter(Boolean);
