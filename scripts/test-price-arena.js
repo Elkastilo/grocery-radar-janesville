@@ -67,10 +67,10 @@ function unitTests() {
     { id: 22, product_id: 22, store_id: 1, store_name: "Store 1", price: 4.80, comparison_price: 0.40, comparison_unit: "oz", unit: "oz", size_text: "12 oz" },
     { id: 23, product_id: 22, store_id: 2, store_name: "Store 2", price: 6.30, comparison_price: 0.35, comparison_unit: "oz", unit: "oz", size_text: "18 oz" }
   ], stores, "any").selected;
-  assert.equal(crossStore.matches[0].report.store_id, 2, "Normalized comparison pricing should still select the better comparable offer.");
-  assert.equal(crossStore.matches[0].comparison_price, 0.35);
-  assert.equal(crossStore.matches[0].item_price, 6.30);
-  assert.equal(crossStore.matches[0].line_total, 6.30, "The selected offer must display its shopper-paid package price.");
+  assert.equal(crossStore.matches[0].report.store_id, 1, "For a quantity-based basket, minimize actual checkout cost; unit-value ranking belongs to comparison views.");
+  assert.equal(crossStore.matches[0].comparison_price, 0.40);
+  assert.equal(crossStore.matches[0].item_price, 4.80);
+  assert.equal(crossStore.matches[0].line_total, 4.80);
   const basketTotal = optimizeBasket([{ product_id: 23, quantity: 2 }, { product_id: 24, quantity: 1 }], [
     { product_id: 23, store_id: 1, store_name: "Store 1", price: 0.20, comparison_price: 0.50, comparison_unit: "each", unit: "each" },
     { product_id: 24, store_id: 1, store_name: "Store 1", price: 2.46, comparison_price: 0.154, comparison_unit: "oz", unit: "lb" }
