@@ -18348,6 +18348,7 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
       }
       await enrichCategoryAnalysis(analysis, {
         stores,
+        enrichClassification: true,
         maxRequests: CATEGORY_ENRICHMENT_MAX_REQUESTS,
         concurrency: CATEGORY_ENRICHMENT_CONCURRENCY,
         fetchProductPage: (url) => safeRemoteFetch(url, { totalTimeoutMs: 8000 })
@@ -18639,11 +18640,9 @@ app.post("/api/admin/product-url-imports/:id/approve", requireAdminAccess, requi
 
   const approval = await approvePriceImportRow(imported.row_id, request.adminUser, { forceProductId, forceNewProduct, matchUrlImportDetails: Boolean(forceProductId) });
   const reviewedCategory = approval.row?.category;
-  if (forceProductId && CATEGORIES.includes(reviewedCategory) && reviewedCategory !== "other") {
-    await run("UPDATE products SET category=?,updated_by=?,updated_at=? WHERE id=? AND status != 'merged' AND category != ? AND (CASE WHEN json_valid(product_attributes_json) THEN COALESCE(json_extract(product_attributes_json,'$.import_classification.version'),0) ELSE 0 END)<3",
-      [reviewedCategory, request.adminUser.id, new Date().toISOString(), forceProductId, reviewedCategory]);
-  }
-  if (imported.catalog_facets_json && reviewedCategory && reviewedCategory !== "other") {
+  // Price refreshes must not recategorize an existing product. Classification
+  // repair is a separate, explicitly reviewed manager action.
+  if (!forceProductId && imported.catalog_facets_json && reviewedCategory && reviewedCategory !== "other") {
     await run(`UPDATE products SET product_attributes_json = json_set(
       CASE WHEN json_valid(product_attributes_json) THEN product_attributes_json ELSE '{}' END,
       '$.import_classification', json(?)), updated_by=?, updated_at=?
