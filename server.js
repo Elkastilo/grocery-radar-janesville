@@ -1352,7 +1352,7 @@ function publicFreshnessLabel(input = {}, now = new Date()) {
 }
 
 function productOfferIdentitySql(report, product) {
-  return `(NULLIF(${product}.default_unit, '') IS NULL OR lower(trim(COALESCE(NULLIF(${report}.comparison_unit,''),${report}.unit))) = lower(trim(${product}.default_unit)))
+  return `(NULLIF(${product}.default_unit, '') IS NULL OR (lower(trim(COALESCE(${report}.unit,''))) = lower(trim(${product}.default_unit)) OR lower(trim(COALESCE(${report}.comparison_unit,''))) = lower(trim(${product}.default_unit))))
     AND (NULLIF(trim(${product}.default_size_text),'') IS NULL OR lower(trim(COALESCE(${report}.size_text,''))) = lower(trim(${product}.default_size_text)))`;
 }
 
