@@ -89,7 +89,7 @@ function dairyProductIdentity(fields={}) {
   const name=String(fields.name||"").normalize("NFKC").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
   const result=(type,cut="")=>({department:"dairy",facets:{animal:"",type,cut}});
   if(!name||/\b(?:frozen|ice cream|freeze dried|shelf stable|powdered|dog|cat|baby formula|flavou?ring|extract|syrup|seasoning|dressing|sauce|soup|pizza|sandwich(?:es)?|crackers?|chips|puffs?|pretzels?|popcorn|breaded|pasta|noodles?|cheesecake|cookies?|cakes?|baking mix|protein bars?|granola bars?|yogurt covered|yogurt coated|yogurt bites?|yogurt melts?)\b/.test(name))return null;
-  if(/\b(?:whipped dairy topping|whipped cream|whipped topping)\b/.test(name))return result("Whipped Cream & Toppings",/\bwhipped dairy topping\b/.test(name)?"Dairy Topping":/\bwhipped cream\b/.test(name)?"Whipped Cream":"Whipped Topping");
+  if(/\b(?:whipped dairy topping|whipped cream(?!\s+cheese)|whipped topping)\b/.test(name))return result("Whipped Cream & Toppings",/\bwhipped dairy topping\b/.test(name)?"Dairy Topping":/\bwhipped cream\b/.test(name)?"Whipped Cream":"Whipped Topping");
   if(/\b(?:yogurt|yoghurt|kefir)\b/.test(name)){
     if(/\b(?:yogurt|yoghurt)\s+(?:flavou?red|flavour|flavor|dip|spread|candy|chocolate|snacks?)\b/.test(name))return null;
     return result("Yogurt",/\b(?:moo tubes|yogurt tubes?|yoghurt tubes?)\b/.test(name)?"Yogurt Tubes":/\bgreek\b/.test(name)?"Greek Yogurt":/\bkefir\b/.test(name)?"Kefir":/\b(?:drinkable|yogurt drinks?)\b/.test(name)?"Drinkable Yogurt":/\bskyr\b/.test(name)?"Skyr":/\b(?:lowfat|low fat)\b/.test(name)?"Low-Fat Yogurt":/\b(?:nonfat|non fat|fat free)\b/.test(name)?"Nonfat Yogurt":"");
