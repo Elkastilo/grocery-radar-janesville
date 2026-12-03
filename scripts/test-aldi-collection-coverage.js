@@ -45,6 +45,13 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(suggestCatalogFacets({name:"Frozen chicken corn dogs"},"frozen").cut,"Corn Dogs");
  const adminSource=require("node:fs").readFileSync(require("node:path").join(__dirname,"../public/admin.js"),"utf8");
  assert.ok(adminSource.includes('preview.querySelector("[data-category-location-note] strong")'));
+ const {isAldiFrozenCollection}=require("../src/groceryCategory");
+ assert.equal(isAldiFrozenCollection("https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all"),true);
+ assert.equal(isAldiFrozenCollection("https://www.aldi.us/store/aldi/collections/rc-more-frozen-snacks-51724"),true);
+ assert.equal(isAldiFrozenCollection("https://www.aldi.us/store/aldi/collections/rc-weekly-deals-123"),false);
+ assert.equal(isAldiFrozenCollection("https://aldi.us.example.com/store/aldi/collections/rc-frozen-foods-all"),false);
+ assert.equal(isAldiFrozenCollection("https://www.aldi.us/store/aldi/products/rc-frozen-foods-all"),false);
+ assert.equal(isAldiFrozenCollection("https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all/"),true);
  const frozenUrl="https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all";
  const examples=[
  ["Appetitos Mozzarella Cheese Sticks","Dairy","Appetizers & Snacks","Mozzarella Sticks"],
