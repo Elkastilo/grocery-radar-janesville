@@ -21,7 +21,7 @@ const { MAX_CATEGORY_PRODUCTS, CATEGORY_PRODUCT_CHOICES, CATEGORY_ENRICHMENT_MAX
 const { groceryStoreRetailerMetadata, walmartDepartmentForSource, walmartStoreDepartmentUrl } = require("./src/retailerStores");
 const { parseWalmartStoreUrl } = require("./src/importers/walmart");
 const { resolveAdapter, supportMatrix } = require("./src/importers/registry");
-const { aldiCollectionRequest, fetchAldiFullCollection, ALDI_FULL_COLLECTION_LIMIT } = require("./src/importers/aldi");
+const { aldiCollectionRequest, fetchAldiFullCollection, aldiItemsRequest, ALDI_FULL_COLLECTION_LIMIT } = require("./src/importers/aldi");
 let tesseract = null;
 let sharp = null;
 
@@ -18303,7 +18303,11 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
           const apiResponse = await safeRemoteJsonFetch(collectionRequest.url, { headers: { Cookie: responseCookies(fetched.headers), Referer: fetched.url }, totalTimeoutMs: Math.min(CATEGORY_DEFAULTS.totalTimeoutMs, remainingMs || CATEGORY_DEFAULTS.totalTimeoutMs) });
           return { ...JSON.parse(apiResponse.body), __aldiContext: collectionRequest.context };
         };
-        aldiCollection = fullCollection ? await fetchAldiFullCollection(fetchWindow, fetched.url) : await fetchWindow(maxProducts);
+        const fetchItems = async (ids, context, remainingMs) => {
+          const result = await safeRemoteJsonFetch(aldiItemsRequest(context,ids), {headers:{Cookie:responseCookies(fetched.headers),Referer:fetched.url},totalTimeoutMs:Math.min(CATEGORY_DEFAULTS.totalTimeoutMs,remainingMs)});
+          return JSON.parse(result.body);
+        };
+        aldiCollection = fullCollection ? await fetchAldiFullCollection(fetchWindow, fetched.url, {fetchItems}) : await fetchWindow(maxProducts);
       } catch (error) {
         console.warn("product_importer_aldi_collection_unavailable", JSON.stringify({ host: new URL(fetched.url).hostname, stage: "collection_api", code: error.code || "FETCH_FAILED", status: error.statusCode || null }));
       }

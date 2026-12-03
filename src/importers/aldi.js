@@ -80,6 +80,22 @@ function aldiCollectionRequest(html, pageUrl, maxProducts, pageViewId) {
   return { context, url: `https://www.aldi.us/graphql?${params.toString()}` };
 }
 
+// The storefront's separate Items operation is a candidate detail endpoint.
+// Its persisted query is publicly observed on the same storefront platform;
+// ALDI may reject it, in which case completeness remains unverified.
+const ALDI_ITEMS_HASH = "5116339819ff07f207fd38f949a8a7f58e52cc62223b535405b087e3076ebf2f";
+function aldiItemsRequest(context, ids) {
+  const bounded=[...new Set(ids.map(String))];
+  if(!bounded.length||bounded.length>20||bounded.some(id=>!id||id.length>200)) throw new Error("Invalid ALDI item batch");
+  const params=new URLSearchParams({operationName:"Items",variables:JSON.stringify({ids:bounded,shopId:context.shopId,zoneId:context.zoneId,postalCode:context.postalCode}),extensions:JSON.stringify({persistedQuery:{version:1,sha256Hash:ALDI_ITEMS_HASH}})});
+  return "https://www.aldi.us/graphql?"+params.toString();
+}
+function collectionItemIds(collection) {
+  return [...new Set((Array.isArray(collection.itemIds)?collection.itemIds:[]).map(value=>typeof value==="string"||typeof value==="number"?String(value):String(value?.id||value?.itemId||value?.productId||"")).filter(Boolean))];
+}
+function rowItemIds(item) {
+  return [item?.id,item?.itemId,item?.productId].filter(value=>value!=null&&String(value)!=="").map(String);
+}
 function itemImage(item) {
   return item?.viewSection?.itemImage?.url || item?.image?.url || "";
 }
@@ -253,9 +269,8 @@ const ALDI_FULL_COLLECTION_LIMIT = 500;
 function aldiCollectionCoverage(data, pageUrl, maxProducts) {
   const collection = data?.data?.collectionProducts || data?.collectionProducts || {};
   const rawItems = Array.isArray(collection.items) ? collection.items : [];
-  const ids = Array.isArray(collection.itemIds) ? collection.itemIds.map(value => typeof value === "string" || typeof value === "number" ? String(value) : String(value?.productId || value?.id || "")).filter(Boolean) : [];
-  const expectedIds = [...new Set(ids)];
-  const returnedIds = new Set(rawItems.map(item => String(item?.productId || item?.id || "")).filter(Boolean));
+  const expectedIds = collectionItemIds(collection);
+  const returnedIds = new Set(rawItems.filter(item=>{const product=normalizeAldiItem(item,pageUrl);return Boolean(product?.fields?.sku)}).flatMap(rowItemIds));
   const seen = new Set();
   let duplicates = 0, unparseable = 0;
   for (const item of rawItems) {
@@ -266,11 +281,12 @@ function aldiCollectionCoverage(data, pageUrl, maxProducts) {
     else seen.add(key);
   }
   const missing = expectedIds.filter(id => !returnedIds.has(id));
+  const identityUnverified = expectedIds.length>0 && rawItems.length>0 && missing.length===expectedIds.length;
   const omitted = Math.max(0, seen.size - maxProducts);
   const retailerHasMore = typeof collection.hasMore === "boolean" ? collection.hasMore : null;
   const errors = Array.isArray(data?.errors) ? data.errors.length : 0;
   const complete = Array.isArray(collection.items) && retailerHasMore === false && !missing.length && !unparseable && !omitted && !errors;
-  return { raw_count:rawItems.length, unique_count:seen.size, returned_count:Math.min(seen.size,maxProducts), expected_id_count:expectedIds.length || null, missing_id_count:missing.length, duplicate_count:duplicates, unparseable_count:unparseable, omitted_count:omitted, retailer_has_more:retailerHasMore, errors, complete };
+  return { raw_count:rawItems.length, unique_count:seen.size, returned_count:Math.min(seen.size,maxProducts), expected_id_count:expectedIds.length || null, missing_id_count:identityUnverified?null:missing.length, identity_unverified:identityUnverified, unmatched_id_count:missing.length, duplicate_count:duplicates, unparseable_count:unparseable, omitted_count:omitted, retailer_has_more:retailerHasMore, errors, complete };
 }
 
 // Use the existing first parameter, not an invented cursor/offset contract.
@@ -303,13 +319,45 @@ async function fetchAldiFullCollection(fetchWindow, pageUrl, options={}) {
       best = data; lastCoverage = coverage;
       if (coverage.complete) { stop="retailer_end"; break; }
       if (coverage.errors) { stop="retailer_incomplete_response"; break; }
-      if (previous && coverage.unique_count <= previous.unique_count && coverage.missing_id_count >= previous.missing_id_count) { stop="retailer_window_not_expanding"; break; }
+      if (previous && coverage.unique_count <= previous.unique_count && coverage.unmatched_id_count >= previous.unmatched_id_count) { stop="retailer_window_not_expanding"; break; }
     } else { stop="retailer_window_shrank"; break; }
     if(requested>=cap){stop="safety_limit";break;}
     requested=Math.min(cap,Math.max(requested*2,coverage.expected_id_count||0));
   }
   if (!best) throw new Error("ALDI collection data unavailable.");
-  return {...best,__aldiCoverage:{...lastCoverage,request_count:attempts,requested_limit:cap,stop_reason:stop,scope:"full_collection"}};
+  let itemRequests=0, recovered=0;
+  if(options.fetchItems && !lastCoverage.complete){
+    const collection=best?.data?.collectionProducts||best?.collectionProducts||{};
+    const ids=collectionItemIds(collection);
+    const rows=[...(collection.items||[])];
+    const before=new Set(rows.flatMap(rowItemIds));
+    const pending=ids.filter(id=>!before.has(id)).slice(0,cap);
+    let itemFailure=false;
+    for(let offset=0;offset<pending.length&&rows.length<cap;offset+=20){
+      if(Date.now()-started>=budget){itemFailure=true;stop="item_detail_time_budget";break;}
+      const batch=pending.slice(offset,offset+20), expected=new Set(batch);
+      try{
+        itemRequests++;
+        const reply=await options.fetchItems(batch, best.__aldiContext, Math.max(1000,budget-(Date.now()-started)));
+        if(reply?.errors?.length || !Array.isArray(reply?.data?.items)){itemFailure=true;stop="item_detail_unavailable";break;}
+        for(const row of reply.data.items){
+          if(!rowItemIds(row).some(id=>expected.has(id)))continue;
+          const key=String(row?.productId||row?.id||"");
+          if(!key||!normalizeAldiItem(row,pageUrl)?.fields?.sku)continue;
+          const existing=rows.findIndex(old=>String(old?.productId||old?.id||"")===key);
+          if(existing>=0){rows[existing]={...row,...rows[existing],id:rows[existing].id||row.id};continue;}
+          if(rows.length>=cap)break;
+          rows.push(row);recovered++;
+        }
+      }catch(error){itemFailure=true;stop="item_detail_unavailable";break;}
+    }
+    best={...best,data:{...best.data,collectionProducts:{...collection,items:rows}}};
+    lastCoverage=aldiCollectionCoverage(best,pageUrl,cap);
+    if(itemFailure)lastCoverage.complete=false;
+    if(lastCoverage.complete&&!itemFailure)stop="retailer_end";
+    else if(!itemFailure&&itemRequests)stop="item_details_partial";
+  }
+  return {...best,__aldiCoverage:{...lastCoverage,request_count:attempts+itemRequests,item_detail_requests:itemRequests,recovered_count:recovered,requested_limit:cap,stop_reason:stop,scope:"full_collection"}};
 }
 
 function extractAldiCollection(data, pageUrl, maxProducts) {
@@ -326,4 +374,4 @@ function extractAldiCollection(data, pageUrl, maxProducts) {
   return { products, itemIds: Array.isArray(collection.itemIds) ? collection.itemIds : [], hasMore: Boolean(collection.hasMore), coverage: aldiCollectionCoverage(data,pageUrl,maxProducts), collection: collection.collection || null };
 }
 
-module.exports = { ALDI_GRAPHQL_HASH, ALDI_JANESVILLE_CONTEXT, collectionContext, aldiCollectionRequest, normalizeAldiItem, extractAldiCollection, aldiCollectionCoverage, fetchAldiFullCollection, ALDI_FULL_COLLECTION_LIMIT };
+module.exports = { ALDI_GRAPHQL_HASH, ALDI_JANESVILLE_CONTEXT, collectionContext, aldiCollectionRequest, normalizeAldiItem, extractAldiCollection, aldiCollectionCoverage, fetchAldiFullCollection, aldiItemsRequest, ALDI_FULL_COLLECTION_LIMIT };

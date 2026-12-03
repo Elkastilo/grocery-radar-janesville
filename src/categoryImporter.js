@@ -284,6 +284,7 @@ function extractCategory(htmlInput, pageUrl, stores = [], requestedMax = 25, opt
   const paginationLikely = /(?:[?&](?:page|p)=\d+|rel=["']next["']|pagination|load more|next page)/i.test(html);
   if (collectionCoverage) {
     if (!collectionCoverage.complete) warnings.push("ALDI collection coverage is incomplete or unverified. Additional products may exist. Do not treat these results as the entire collection.");
+    if (collectionCoverage.identity_unverified) warnings.push("Retailer item IDs could not be reconciled with returned product records. Missing count is unknown.");
     if (collectionCoverage.missing_id_count) warnings.push(`ALDI listed ${collectionCoverage.missing_id_count} product IDs without matching returned product records.`);
     if (collectionCoverage.unparseable_count) warnings.push(`${collectionCoverage.unparseable_count} retailer records lacked a usable product name or identity.`);
     if (collectionCoverage.omitted_count) warnings.push(`${collectionCoverage.omitted_count} unique returned products exceeded the selected limit.`);
