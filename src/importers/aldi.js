@@ -284,6 +284,20 @@ async function fetchAldiFullCollection(fetchWindow, pageUrl, options={}) {
     try { attempts++; data = await fetchWindow(requested, Math.max(1000,budget-(Date.now()-started))); }
     catch(error) { if(!best) throw error; stop="retailer_request_failed"; break; }
     const coverage = aldiCollectionCoverage(data,pageUrl,cap);
+    // A changed result window must not silently discard previously observed IDs.
+    if(best){
+      const current = data?.data?.collectionProducts || data?.collectionProducts || {};
+      const earlier = best?.data?.collectionProducts || best?.collectionProducts || {};
+      const key = item => String(item?.productId || item?.id || "");
+      const currentIds = new Set((current.items||[]).map(key).filter(Boolean));
+      const lost = (earlier.items||[]).filter(item=>key(item)&&!currentIds.has(key(item)));
+      if(lost.length){
+        const merged={...current,items:[...(current.items||[]),...lost],hasMore:true};
+        best={...data,data:{...data.data,collectionProducts:merged}};
+        lastCoverage=aldiCollectionCoverage(best,pageUrl,cap);
+        stop="retailer_window_changed";break;
+      }
+    }
     if (!best || coverage.unique_count >= lastCoverage.unique_count) {
       const previous = lastCoverage;
       best = data; lastCoverage = coverage;
