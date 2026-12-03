@@ -8,7 +8,7 @@ const { extractFestivalListing } = require("./importers/festival");
 const { extractAldiCollection, ALDI_FULL_COLLECTION_LIMIT } = require("./importers/aldi");
 const { suggestCatalogFacets } = require("./catalogFacets");
 const { CATEGORIES } = require("./validation");
-const { inferGroceryCategory, frozenDessertType } = require("./groceryCategory");
+const { inferGroceryCategory, frozenDessertType, isAldiFrozenCollection } = require("./groceryCategory");
 
 const MAX_CATEGORY_PRODUCTS = 50;
 const CATEGORY_PRODUCT_CHOICES = Object.freeze([10, 25, 50]);
@@ -208,7 +208,7 @@ function importedProductCategory(fields = {}, adapter) {
   // keywords or generic merchandising labels on individual records.
   // Never infer a department from a mixed/promotional collection.
   const collection = String(fields.collection_context || "").toLowerCase();
-  if (adapter === "aldi" && /^rc-(?:frozen-foods(?:-all)?|more-frozen(?:-[a-z0-9]+)*|frozen-[a-z0-9-]+|mozzarella-sticks|corn-dogs|chicken-nuggets|chicken-strips|chicken-wings|onion-rings|pizza-bites|tater-tots)(?:-\d+)?$/.test(collection)) return "frozen";
+  if (adapter === "aldi" && isAldiFrozenCollection(collection)) return "frozen";
   if (frozenDessertType(fields)) return "frozen";
   for (const value of [fields.department, ...String(fields.category || "").split(/\s*[>›|]\s*/)]) {
     const category = categoryFromRetailerLabel(value);

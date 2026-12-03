@@ -20,6 +20,19 @@ function frozenDessertType(fields={}) {
   return "";
 }
 
+// Dedicated ALDI collections are department evidence; mixed deals are not.
+function isAldiFrozenCollection(value) {
+  let slug = String(value || "").toLowerCase();
+  if (slug.includes("://")) {
+    try {
+      const url = new URL(slug);
+      if (url.protocol !== "https:" || !["aldi.us", "www.aldi.us"].includes(url.hostname) || !/^\/store\/aldi\/collections\/[^/]+\/?$/.test(url.pathname)) return false;
+      slug = url.pathname.split("/").filter(Boolean).pop();
+    } catch { return false; }
+  }
+  return /^rc-(?:frozen-foods(?:-all)?|more-frozen(?:-[a-z0-9]+)*|frozen-[a-z0-9-]+|mozzarella-sticks|corn-dogs|chicken-nuggets|chicken-strips|chicken-wings|onion-rings|pizza-bites|tater-tots)(?:-\d+)?$/.test(slug);
+}
+
 function inferGroceryCategory(value) {
   const name = String(value || "").normalize("NFKC").toLowerCase().replace(/[’']/g, "").replace(/[-–—]/g, " ");
   // Recognize the sold product rather than an ingredient or flavor.
@@ -50,4 +63,4 @@ function inferIntakeCategory(name) {
   return "other";
 }
 
-module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType };
+module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection };
