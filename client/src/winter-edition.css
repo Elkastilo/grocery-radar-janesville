@@ -1,0 +1,169 @@
+
+/* Winter Edition is a scoped theme, not a change to the pricing or data layer. */
+.winter-edition {
+  --gr-brand:#145e9c; --gr-brand-hover:#104675; --gr-text:#112b49; --gr-muted:#506680;
+  --gr-background:#edf6ff; --gr-border:#d5e6f5; --gr-surface:#fff;
+  --gr-shadow-sm:0 2px 4px #1948780a,0 8px 23px #19487812;
+  --ice-dark:#123d6b; --ice-blue:#1466ab; --ice-light:#d8edff;
+  background:radial-gradient(ellipse at 100% 6%,#ceeaff 0,transparent 42rem),radial-gradient(ellipse at 0 48%,#dcefff 0,transparent 40rem),linear-gradient(180deg,#f6fbff,#edf6ff 48%,#f8fbff);
+  color:var(--gr-text);position:relative;isolation:isolate;
+}
+.winter-edition .shopper-header,.winter-edition .shopper-bottom-nav{background:#f8fcfff5;border-color:#d3e5f5;box-shadow:0 4px 20px #1b548514}
+.winter-edition .brand-mark,.winter-edition .header-nav-link.is-active,.winter-edition .nav-item.is-selected,.winter-edition .btn-primary{background:linear-gradient(155deg,#217cbb,#104b86);color:white;box-shadow:0 4px 12px #185b9a25}
+.winter-edition .header-nav-link:not(.is-active){color:#253e5b}
+.winter-edition .header-nav-link.is-active span{background:#e4f3ff;color:#153f6d}
+.winter-edition .season-location{background:#e4f2ff;color:#174d7c}
+.winter-edition .header-action,.winter-edition .btn-secondary{background:linear-gradient(#fff,#edf6ff);border-color:#c8dfef;color:#194d80}
+.winter-edition .btn-primary:hover{background:linear-gradient(155deg,#176ba7,#0a3c70)}
+.winter-edition .btn-secondary:hover{background:#e3f1ff;color:#103c6b}
+.winter-edition .btn-ghost{color:#1c5b91}
+.winter-edition .surface-card,.winter-edition .gr-filter-panel,.winter-edition .gr-detail-hero,.winter-edition .gr-detail-panel{background:linear-gradient(150deg,#fff 35%,#f4faff);border-color:#d2e5f5;box-shadow:var(--gr-shadow-sm)}
+.winter-edition .text-emerald-700,.winter-edition .text-emerald-800,.winter-edition .text-emerald-900{color:#155b93}
+.winter-edition .bg-emerald-50,.winter-edition .bg-emerald-100{background-color:#e0f1ff}
+.winter-edition .bg-emerald-700,.winter-edition .bg-emerald-800{background-color:#155b93}
+.winter-edition .gr-wide{padding-block:1rem 2rem}
+.winter-edition :focus-visible{outline:3px solid #398ed6;outline-offset:3px}
+.winter-edition .winter-flurries{position:fixed;inset:0;pointer-events:none;z-index:-1;overflow:hidden}
+.winter-flurries>span{position:absolute;left:var(--flake-x);top:-40px;width:var(--flake-size);height:var(--flake-size);color:#73afd7;opacity:.25;animation:winter-fall var(--flake-duration) linear var(--flake-delay) infinite}
+.winter-flurries svg{display:block;width:100%;height:100%}
+.winter-flurries.is-paused>span{animation-play-state:paused}
+@keyframes winter-fall{0%{transform:translate3d(0,-40px,0) rotate(0)}100%{transform:translate3d(35px,110vh,0) rotate(140deg)}}
+.winter-motion-toggle{position:fixed;left:14px;bottom:14px;z-index:35;font-size:.73rem;font-weight:750;background:#f8fcfff2;color:#204e7d;border:1px solid #c1dbf0;border-radius:999px;padding:7px 12px;box-shadow:0 3px 12px #1e4d7a15}
+.winter-dashboard-hero,.winter-edition .gr-hero{position:relative;isolation:isolate;display:flex;align-items:center;overflow:hidden;min-height:190px;border-radius:23px;border:1px solid #a3cdee;padding:clamp(20px,2.6vw,38px);background:radial-gradient(ellipse at 78% 25%,#3586c7 0,transparent 45%),linear-gradient(115deg,#092f58 8%,#145c98 62%,#83c6ef);color:#fff;box-shadow:0 12px 28px #174f8024,inset 0 1px 0 #ffffff60}
+.winter-hero-copy,.winter-edition .gr-hero-copy{position:relative;z-index:2;min-width:0;max-width:65%}
+.winter-dashboard-hero h1,.winter-edition .gr-hero h1{font-size:clamp(1.9rem,3.2vw,3.25rem);font-weight:850;line-height:1.1;letter-spacing:-.04em;margin:.45rem 0;max-width:none;color:white}
+.winter-dashboard-hero h1 em{font-style:normal;color:#bce9ff}
+.winter-kicker,.winter-edition .gr-hero .gr-eyebrow{display:flex;align-items:center;gap:7px;text-transform:uppercase;font-size:.75rem;letter-spacing:.15em;color:#d8efff;font-weight:800}
+.winter-subtitle,.winter-edition .gr-hero p{font-size:clamp(.9rem,1.35vw,1.05rem);line-height:1.5;color:#eef8ff;max-width:58ch;margin:.55rem 0 0}
+.winter-hero-actions{margin-top:16px;display:flex;flex-wrap:wrap;gap:10px}
+.winter-cta{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:9px 17px;background:linear-gradient(#fff,#d8edff);border-radius:999px;color:#133e6d;font-size:.9rem;font-weight:800;box-shadow:0 3px 12px #092d5c30;border:1px solid #cfe8fc;text-decoration:none}
+.winter-cta:hover{background:#fff}
+.winter-hero-scene{position:absolute;inset:0 0 0 58%;pointer-events:none;z-index:0}
+.winter-crystal{position:absolute;color:#e5f6ff;filter:drop-shadow(0 0 6px #a5dcff80);opacity:.85}
+.crystal-large{width:112px;height:112px;top:5px;left:3%;transform:rotate(13deg)}
+.crystal-small{width:57px;height:57px;right:4%;top:9%}
+.crystal-tiny{width:44px;height:44px;left:23%;bottom:12%;opacity:.6}
+.winter-drift{position:absolute;width:140%;height:70%;bottom:-58%;left:-20%;border-radius:50%;background:#e7f5ff;transform:rotate(-7deg)}
+.drift-back{bottom:-45%;background:#acd9f5;opacity:.55;transform:rotate(7deg)}
+.winter-hero-photo{position:absolute;right:9%;bottom:13%;width:52%;max-width:285px;aspect-ratio:1.65;border:2px solid #d5f1ff;border-radius:23px;overflow:hidden;box-shadow:0 7px 20px #062a5c55;transform:rotate(-3deg)}
+.winter-hero-photo img{display:block;width:100%;height:100%;object-fit:cover}
+.winter-edition .gr-hero{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:1rem;min-height:0}
+.winter-edition .gr-hero-copy{max-width:none}
+.winter-edition .gr-hero-art{transform:none;position:relative;max-width:350px;justify-self:end}
+.winter-edition .gr-hero-art img{border-color:#d8efff;max-height:72px}
+.winter-edition .gr-hero-art img:first-of-type{grid-column:1/-1;max-height:98px}
+.winter-browse-crystal{position:absolute;width:90px;left:-48px;top:-15px;color:#e0f4ff;filter:drop-shadow(0 0 6px #a4d8ff);z-index:2}
+.winter-edition .gr-hero .search-field-shell{margin-top:14px;background:#fff;color:#163c61}
+.winter-edition .gr-category-rail button{background:#f9fcff;border-color:#d4e5f4;color:#204a71;min-height:78px}
+.winter-edition .gr-category-rail button[aria-pressed=true],.winter-edition .gr-view-toggle button[aria-pressed=true],.winter-edition .segmented-control .is-selected{background:#165e9c;color:white;border-color:#165e9c;box-shadow:0 3px 9px #185b9a1f}
+.winter-edition .gr-filter-panel{background:linear-gradient(145deg,#f8fcff,#e6f3ff);border-radius:19px}
+.winter-edition .gr-filter-heading{color:#173c66;border-color:#cde2f3}
+.winter-edition .filter-select,.winter-edition .field{border-color:#cddff0}
+.winter-edition .gr-market-card,.winter-edition .winter-report-card{padding:12px;border-radius:18px;display:flex;flex-direction:column;min-width:0;position:relative}
+.winter-edition .gr-market-identity{gap:8px}
+.winter-edition .gr-market-card .gr-market-image,.winter-edition .winter-report-card>button .product-image-frame{height:126px!important;width:100%;aspect-ratio:auto;background:radial-gradient(ellipse at 50% 80%,#dbeeff 0,#f7fbff 65%);border-radius:12px;box-shadow:none}
+.winter-edition .winter-report-card>button>div:first-child{flex-direction:column;gap:8px}
+.winter-edition .winter-report-card>button>div:first-child>div{width:100%;min-height:3.8rem}
+.winter-edition .winter-report-card>button>div:first-child p:first-child{font-size:1rem;line-height:1.3}
+.winter-edition .winter-report-card>button>div:nth-child(2){display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-top:8px;padding-top:8px}
+.winter-edition .winter-report-card>button>div:nth-child(2) .truncate{white-space:normal;overflow-wrap:anywhere}
+.winter-edition .winter-report-card>button>div:nth-child(2)>div:last-child{text-align:left;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.winter-edition .gr-market-card .price-panel{padding:8px 0 5px;margin-top:8px;gap:3px;border-top-color:#dceaf5}
+.winter-edition .gr-market-card .price-panel::before{display:none}
+.winter-edition .gr-market-card .price-panel .text-3xl{font-size:1.45rem}
+.winter-edition .gr-market-card .product-favorite{right:15px;top:15px;width:34px;height:34px}
+.winter-edition .gr-market-card>div:last-child{padding-top:8px;gap:6px}
+.winter-edition .winter-add-button{min-height:40px;font-size:.8rem;padding:8px 10px;white-space:normal;justify-content:center}
+.winter-report-evidence{margin:8px 0 0;font-size:.78rem;border-top:1px solid #dfebf6;padding:7px 0;color:#24537b}
+.winter-report-evidence summary{cursor:pointer;font-weight:700;min-height:28px}
+.winter-edition .winter-report-card .winter-add-button{margin-top:auto}
+.winter-edition .gr-product-grid.is-list .winter-report-card>button>div:first-child{flex-direction:row}
+.winter-edition .gr-product-grid.is-list .winter-report-card>button .product-image-frame,.winter-edition .gr-product-grid.is-list .gr-market-card .gr-market-image{width:110px!important;height:100px!important}
+.winter-edition .gr-product-grid.is-list .winter-report-card>button>div:first-child>div{width:auto}
+.winter-metrics{display:grid;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr));margin:14px 0}
+.winter-store-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+.winter-edition .winter-metrics .summary-card,.winter-edition .gr-savings-stats>div{position:relative;overflow:hidden;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto auto;column-gap:12px;align-items:center;padding:12px;min-width:0;border-radius:17px;border:1px solid #d0e3f5;background:linear-gradient(135deg,#fff,#e9f5ff);box-shadow:var(--gr-shadow-sm)}
+.winter-edition .winter-metrics .summary-card>div:first-child{grid-column:1;grid-row:1/4}
+.winter-edition .winter-metrics .summary-card>div:first-child>div,.winter-stat-icon{background:#dceeff;color:#175f9e;padding:10px;border-radius:14px}
+.winter-stat-icon{width:43px;height:43px;grid-row:1/4}
+.winter-edition .winter-metrics .summary-card>p{grid-column:2;margin:0;min-width:0;overflow-wrap:anywhere}
+.winter-edition .winter-metrics .summary-card>p:nth-child(3){font-size:clamp(1.04rem,1.55vw,1.4rem);color:#173b63}
+.winter-edition .winter-metrics .summary-card>p:last-child{font-size:.75rem;margin-top:3px;color:#52677d}
+.winter-edition .gr-savings-stats span{color:#3b536c;font-size:.84rem}
+.winter-edition .gr-savings-stats strong{font-size:clamp(1.35rem,2.8vw,2.2rem);color:#164d80}
+.winter-stat-crystal{position:absolute;right:-7px;bottom:-12px;width:69px;height:69px;color:#4d95c5;opacity:.17;pointer-events:none}
+.winter-edition .seasonal-savings-intro{background:linear-gradient(110deg,#f7fcff,#d6ebff);border:1px solid #c8e1f4;box-shadow:var(--gr-shadow-sm);padding:17px}
+.winter-edition .season-icon{background:#e2f1ff;color:#165c9b}
+.winter-edition .seasonal-savings-intro .text-amber-900{color:#205f96}
+.winter-edition .winter-feature{position:relative;overflow:hidden;isolation:isolate;min-height:185px;background:linear-gradient(145deg,#fff,#e9f4ff);border:1px solid #c9e1f4;color:#133c65;box-shadow:var(--gr-shadow-sm);transition:transform .18s ease,box-shadow .18s ease}
+.winter-feature-icon{background:#dceeff;color:#14578e;border-radius:13px;padding:9px;display:inline-flex;margin-bottom:9px}
+.winter-feature-icon svg{width:21px;height:21px}
+.winter-feature-crystal{position:absolute;width:130px;height:130px;color:#a2cdea;opacity:.28;right:-15px;bottom:-13px;z-index:-1}
+.winter-edition .winter-feature-drops{background:linear-gradient(135deg,#123e6b,#1b6da8);color:white;border-color:#3a8abb}
+.winter-edition .winter-feature-drops p,.winter-edition .winter-feature-drops span{color:white}
+.winter-edition .winter-feature:hover{transform:translateY(-2px);box-shadow:0 10px 24px #19487820}
+.winter-data-note{display:flex;align-items:center;gap:12px;margin-top:14px;border:1px solid #cde3f5;background:#f4faff;border-radius:15px;padding:13px;color:#244b70}
+.winter-data-note p{font-size:.85rem;margin-top:3px;color:#4e657b}
+.winter-store-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:9px;margin:20px 0 10px;scroll-margin-top:85px}
+.winter-store-filters{display:flex;flex-wrap:wrap;gap:6px}
+.winter-store-filters button{border:1px solid #cbdff0;background:#f8fcff;color:#234e79;border-radius:999px;font-size:.8rem;padding:8px 12px;font-weight:750}
+.winter-store-filters button span{font-variant-numeric:tabular-nums}
+.winter-store-filters button[aria-pressed=true]{background:#155d99;color:white;border-color:#155d99}
+.winter-store-search{display:flex;gap:8px;align-items:center;flex:1;min-width:min(100%,220px);max-width:340px;background:#fff;border:1px solid #cddfee;border-radius:999px;padding:9px 12px;color:#195b95}
+.winter-store-search input{min-width:0;width:100%;background:transparent;border:none;color:#163b61;font-size:.85rem}
+.winter-directory-count{font-size:.83rem;color:#506680;margin:4px 0 10px}
+.winter-store-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.winter-edition .store-card-rich{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:flex-start;min-height:154px;gap:3px;background:linear-gradient(130deg,#fff 30%,#edf7ff);border:1px solid #cfe2f4;padding:15px}
+.winter-edition .store-card-rich p.truncate{white-space:normal;overflow-wrap:anywhere}
+.winter-store-crystal{position:absolute;width:86px;height:86px;right:5px;top:0;color:#78b4e0;opacity:.2;z-index:-1}
+.winter-store-footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:auto;padding-top:10px;border-top:1px solid #dce9f6;color:#45617c;font-size:.73rem;font-weight:700}
+.winter-store-footer>span:last-child{color:#125c97}
+.winter-edition .winter-hero--list{min-height:0;padding:20px 24px}
+.winter-edition .winter-hero--list .winter-hero-copy{max-width:80%}
+.winter-edition .winter-hero--list h1{font-size:clamp(1.7rem,2.6vw,2.4rem)}
+.winter-edition .winter-hero--list .winter-hero-actions{margin-top:9px}
+.winter-edition .gr-list-page .segmented-control{margin-top:12px;margin-bottom:10px;padding:6px}
+.winter-edition .gr-list-page .segmented-control button{font-size:.83rem;padding:9px 12px;min-height:38px}
+.winter-edition .winter-list-metrics{margin:10px 0}
+.winter-edition .winter-plan{background:linear-gradient(120deg,#123c68,#236ba2);margin-top:10px;padding:12px 16px;border-radius:17px}
+.winter-edition .winter-plan>div{align-items:center;gap:12px}
+.winter-edition .winter-plan h2{font-size:1.2rem;margin-top:3px}
+.winter-edition .winter-plan .text-4xl{font-size:1.55rem}
+.winter-edition .winter-plan>div>div:last-child{padding:7px 14px}
+.winter-edition .winter-plan-snowflake,.winter-edition .seasonal-plan-snowflake{color:#c1e6ff}
+.winter-coverage{display:flex;gap:8px;align-items:center;font-size:.84rem;font-weight:700;margin:10px 0;padding:10px 13px;border-radius:12px}
+.winter-coverage.is-complete{color:#136343;background:#edf9f2;border:1px solid #c7e8d5}
+.winter-coverage.is-partial{color:#884b13;background:#fffaee;border:1px solid #eed9ac}
+.winter-list-count{border-radius:999px;background:#e0efff;color:#21567e;padding:4px 9px;font-size:.8rem}
+.winter-edition .gr-list-page .shopping-plan-row{border-color:#d4e5f5;padding:10px 13px;gap:12px;border-radius:12px;box-shadow:0 2px 8px #224e7610}
+.winter-edition .gr-list-page .shopping-plan-row .text-2xl{font-size:1.2rem}
+.winter-edition .gr-list-page .shopping-plan-row .product-image-frame,.winter-edition .gr-list-page .list-item-row .product-image-frame{width:46px;height:46px}
+.winter-edition .gr-list-page .list-item-rich{padding:8px;min-height:60px}
+.winter-edition .gr-list-page .winter-substitutes,.winter-edition .gr-list-page .winter-list-items{padding:12px 16px;margin-top:14px}
+.winter-edition .gr-list-page .winter-substitutes h2,.winter-edition .gr-list-page .winter-list-items h2{font-size:1.05rem}
+.winter-edition .gr-list-page .winter-substitutes p{font-size:.84rem}
+.winter-edition .gr-list-page .savings-snapshot{margin-top:10px;padding:10px 14px}
+.winter-edition .gr-best-price{background:linear-gradient(130deg,#226eac,#113c70)}
+.winter-edition .gr-chart-stats>div,.winter-edition .gr-history-insight,.winter-edition .gr-chart-empty{background:#eff7ff;border-color:#d1e5f7;color:#224f7c}
+.winter-edition .gr-chart-stats strong,.winter-edition .gr-chart-focus strong,.winter-edition .gr-detail-panel h2{color:#194c7d}
+.winter-edition .snowy-fab{background:linear-gradient(145deg,#2b87c5,#104577);border:2px solid #e1f4ff;box-shadow:0 6px 20px #1c5d9e40}
+.winter-edition .snowy-panel-heading{background:linear-gradient(#eff8ff,#e0effe)}
+.winter-edition .winter-home>.winter-hero{background:radial-gradient(ellipse at 90% 0,#9dd9ff 0,transparent 55%),linear-gradient(135deg,#dfefff,#f8fcff 60%,#cbe8fd);color:#123c69}
+@media(max-width:1023px){.winter-motion-toggle{bottom:80px}.winter-store-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.winter-store-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){
+ .winter-dashboard-hero,.winter-edition .gr-hero{border-radius:16px;padding:18px;min-height:0;display:block}
+ .winter-hero-copy,.winter-edition .winter-hero--list .winter-hero-copy{max-width:100%}
+ .winter-hero-scene{left:70%;opacity:.35}.winter-hero-photo{display:none}.crystal-large{width:75px;height:75px}
+ .winter-edition .gr-hero-art{display:none}.winter-edition .gr-hero h1{font-size:1.9rem}
+ .winter-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.winter-edition .gr-savings-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .winter-edition .gr-savings-stats>div{display:block;padding:9px}.winter-stat-icon{width:31px;height:31px;padding:6px;margin-bottom:5px}.winter-edition .gr-savings-stats span{font-size:.71rem}
+ .winter-edition .winter-metrics .summary-card{padding:8px;column-gap:6px}.winter-edition .winter-metrics .summary-card>div:first-child>div{padding:6px}.winter-edition .winter-metrics .summary-card>div:first-child svg{width:19px;height:19px}
+ .winter-edition .winter-metrics .summary-card>p:nth-child(2){font-size:.66rem}.winter-list-metrics .summary-card:last-child{grid-column:1/-1}
+ .winter-store-grid{grid-template-columns:minmax(0,1fr)}.winter-store-search{max-width:none}
+ .winter-edition .gr-market-card,.winter-edition .winter-report-card{padding:9px}.winter-edition .gr-market-card .gr-market-image,.winter-edition .winter-report-card>button .product-image-frame{height:108px!important}
+ .winter-edition .gr-market-card .product-favorite{top:10px;right:10px}
+ .winter-edition .winter-add-button{width:100%;font-size:.75rem}
+ .winter-edition .gr-list-page .shopping-plan-row{gap:8px;padding:9px}.winter-edition .gr-list-page .shopping-plan-row .text-2xl{font-size:1.05rem}
+ .winter-edition .winter-plan{padding:12px}.winter-edition .winter-plan>div{gap:8px}.winter-edition .winter-plan>div>div:last-child{padding:6px 8px}
+}
+@media(prefers-reduced-motion:reduce){.winter-edition .winter-flurries>span{animation:none;display:none}.winter-edition .winter-motion-toggle{display:none}.winter-edition .winter-feature{transition:none}.winter-edition .winter-feature:hover{transform:none}}
