@@ -285,6 +285,32 @@ async function main() {
   assert.equal(resolveAdapter("https://festivalfoods.net/specials/search/?page=2").adapter, "festival");
 
   // Dairy & Eggs shares the stable dairy key, but retains specific product types.
+  const dairyFormCases = [
+    ["Friendly Farms Whipped Dairy Topping","Whipped Cream & Toppings","Dairy Topping"],
+    ["Friendly Farms Cotton Candy & Melonberry Moo Tubes Lowfat Yogurt - 8 Pack","Yogurt","Yogurt Tubes"],
+    ["Happy Farms Low-Moisture Part-Skim Shredded Mozzarella Cheese","Shredded Cheese","Mozzarella"],
+    ["Happy Farms Colby Jack Cheese Cubes","Cheese Cubes","Colby Jack"],
+    ["Happy Farms Mozzarella Cheese Block","Cheese Blocks","Mozzarella"],
+    ["Happy Farms Shredded Colby Jack Cheese","Shredded Cheese","Colby Jack"],
+    ["Happy Farms Mild Cheddar Cheese Block","Cheese Blocks","Cheddar"],
+    ["Emporium Selection Blueberry Vanilla Flavored Goat Cheese Log","Cheese Logs","Goat Cheese"],
+    ["Emporium Selection Plain Havarti Cheese","Cheese","Havarti"],
+    ["Sliced Swiss Cheese","Sliced Cheese","Swiss"],
+    ["Grated Parmesan Cheese","Grated Cheese","Parmesan"],
+    ["Crumbled Feta Cheese","Cheese Crumbles","Feta"],
+    ["Whipped Cream Cheese","Cream Cheese","Whipped"],
+    ["Greek Yogurt","Yogurt","Greek Yogurt"]
+  ];
+  for (const [name,type,cut] of dairyFormCases) {
+    const row = require("../src/categoryImporter").catalogClassification({name}, "aldi");
+    assert.equal(row.catalog_category,"dairy",name);
+    assert.equal(row.catalog_facets?.type,type,name);
+    assert.equal(row.catalog_facets?.cut,cut,name);
+  }
+  assert.equal(require("../src/categoryImporter").catalogClassification({name:"Nacho Cheese Tortilla Chips"},"aldi").catalog_category,"snacks");
+  assert.equal(require("../src/categoryImporter").catalogClassification({name:"Frozen Mozzarella Cheese Sticks",collection_context:"rc-frozen-foods"},"aldi").catalog_category,"frozen");
+  assert.equal(require("../src/groceryCategory").dairyProductIdentity({name:"Yogurt Covered Pretzels"}),null);
+
   const eggCases = [
     ["Goldhen Large Grade A Eggs - 1 Dozen", "dairy", "Eggs", "Shell Eggs"],
     ["Goldhen Cage-Free Brown Eggs 12 ct", "dairy", "Eggs", "Cage-Free Eggs"],
