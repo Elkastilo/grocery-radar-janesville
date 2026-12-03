@@ -176,7 +176,7 @@ const reportSortPrice = (report) => numericPrice(report?.comparison_price) ?? nu
 const compareCountLabel = (count = 0) => {
   const number = Number(count || 0)
   if (!number) return 'No stores compared yet'
-  return `${number} store${number === 1 ? '' : 's'} compared`
+  return number === 1 ? '1 store listed' : `${number} stores compared`
 }
 const checkedDateLabel = (value) => {
   const label = shortDate(value)
@@ -447,9 +447,12 @@ function ProductCard({ product, bestReport, onOpen, onAddToCart }) {
   const packageEstimate = numericPrice(safeProduct.best_estimated_item_price)
   const packageWeight = numericPrice(safeProduct.best_approximate_item_weight)
   const hasPackageEstimate = hasPrice && packageEstimate !== null && safeProduct.best_price_unit === 'lb'
-  const storeName = bestReport?.store_name || safeProduct.best_store_name || ''
+  const exactReport = bestReport && String(bestReport.id) === String(safeProduct.best_report_id) ? bestReport : null
+  const storeName = safeProduct.best_store_name || exactReport?.store_name || ''
+  const basis = safeProduct.best_price_basis || exactReport?.price_basis || ''
+  const rateUnit = basis.startsWith('per_') ? basis.slice(4).replace('_',' ') : ''
   const brand = productBrand(safeProduct, bestReport)
-  const regularPrice = numericPrice(bestReport?.regular_price)
+  const regularPrice = numericPrice(exactReport?.regular_price)
   const description = safeProduct.description || safeProduct.product_description || bestReport?.description || ''
 
   return (
@@ -469,34 +472,34 @@ function ProductCard({ product, bestReport, onOpen, onAddToCart }) {
         </div>
         <div className="price-panel mt-4 flex items-end justify-between gap-3 border-t border-slate-100 py-1 pl-3 pt-4">
           <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-[0.08em] text-slate-500">{hasPackageEstimate ? 'Price per pound' : hasPrice ? 'Current package price' : 'Community price'}</p>
+            <p className="text-xs font-bold uppercase tracking-[0.08em] text-slate-500">{rateUnit ? `Price per ${rateUnit}` : hasPackageEstimate ? 'Price per pound' : hasPrice ? 'Current price' : 'Community price'}</p>
             <p className={`mt-0.5 font-extrabold tracking-tight ${hasPrice ? 'text-3xl text-emerald-700' : 'text-base text-slate-600'}`}>
-              {hasPackageEstimate ? `${productPrice(safeProduct)}/lb` : hasPrice ? productPrice(safeProduct) : 'Price needed'}
+              {hasPrice ? `${productPrice(safeProduct)}${rateUnit ? `/${rateUnit}` : hasPackageEstimate ? '/lb' : ''}` : 'Price needed'}
             </p>
             {hasPackageEstimate ? <p className="text-sm font-semibold text-slate-600">{money(packageEstimate)} estimated per package{packageWeight !== null && safeProduct.best_approximate_item_weight_unit === 'lb' ? ` · About ${packageWeight} lb per package` : ''}</p> : null}
-            {hasPrice && regularPrice !== null && regularPrice > numericPrice(safeProduct.best_price) ? <p className="text-sm font-semibold text-slate-400 line-through">Regular {money(regularPrice)}</p> : null}
+            {hasPrice && (basis === "package" || basis === "each") && regularPrice !== null && regularPrice > numericPrice(safeProduct.best_price) ? <p className="text-sm font-semibold text-slate-400 line-through">Regular {money(regularPrice)}</p> : null}
           </div>
           <div className="min-w-0 text-right">
-            <p className="truncate text-sm font-bold text-slate-900">{storeName || 'Store pending'}</p>
-            <p className="mt-0.5 text-xs font-medium text-slate-500">{safeProduct.last_reported_at ? checkedDateLabel(safeProduct.last_reported_at) : 'Awaiting verification'}</p>
+            <p className="gr-card-store text-sm font-bold text-slate-900">{storeName || 'Store pending'}</p>
+            <p className="mt-0.5 text-xs font-medium text-slate-500">{exactReport ? checkedDateLabel(exactReport.source_checked_at || exactReport.source_date || exactReport.reviewed_at || exactReport.submitted_at) : safeProduct.best_price_freshness || 'Check date pending'}</p>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {bestReport ? (
-            <StatusPill report={bestReport} />
+          {exactReport ? (
+            <StatusPill report={exactReport} />
           ) : (
             <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">
-              Help verify this price
+              Source details unavailable
             </span>
           )}
           <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">
             {compareCountLabel(safeProduct.approved_price_count)}
           </span>
         </div>
-        <StoreProductLocation report={bestReport || { store_product_location: safeProduct.best_store_location }} />
+        <StoreProductLocation report={exactReport || { store_product_location: safeProduct.best_store_location }} />
       </button>
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-        {bestReport?.source_url ? <a href={bestReport.source_url} target="_blank" rel="noopener noreferrer" className="btn-ghost text-sm">View source <ExternalLink className="h-4 w-4" /></a> : null}
+        {exactReport?.source_url ? <a href={exactReport.source_url} target="_blank" rel="noopener noreferrer" className="btn-ghost text-sm">View source <ExternalLink className="h-4 w-4" /></a> : null}
         {onAddToCart ? <button type="button" onClick={() => onAddToCart(safeProduct)} className="ml-auto flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white shadow-lg transition hover:scale-105 hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-200" aria-label={`Add ${card.displayName} to My List`} title="Add to My List"><Plus className="h-7 w-7" /></button> : null}
       </div>
     </article>
@@ -822,17 +825,18 @@ function SearchScreen({
   const filterFood = (item) => Boolean(item && typeof item === 'object') && (activeFilter !== 'food' || foodCategorySet.has(item.category))
   const filterPrice = (item) => {
     if (priceMode !== 'under10') return true
-    const value = numericPrice(item?.comparison_price ?? item?.best_price ?? item?.price)
-    return value !== null && value <= 10
+    const value = numericPrice(item?.best_price ?? item?.price)
+    return value !== null && value > 0 && value < 10
   }
   const availableReports = (activeFilter === 'deals' ? approvedReports.filter(isDealReport) : approvedReports).filter(filterFood).filter(filterPrice)
   const availableProducts = (searchData.products || []).filter(filterFood).filter(filterPrice)
   const products = availableProducts.filter((product) => catalogMatches(product))
   const matchingReports = availableReports.filter((report) => catalogMatches(report))
-  const cardReports = new Map(products.map(product => [product.id, bestReportForProduct(product, matchingReports)]))
+  const reportsById = new Map([...(searchData.best_reports || []), ...matchingReports].filter(hasNumericApprovedReportPrice).map(report => [String(report.id), report]))
+  const cardReports = new Map(products.map(product => [product.id, reportsById.get(String(product.best_report_id)) || null]))
   const displayedReportIds = new Set([...cardReports.values()].filter(Boolean).map(report => String(report.id)))
   const reports = activeFilter === 'deals' ? matchingReports : matchingReports.filter(report => !displayedReportIds.has(String(report.id)))
-  const productSectionTitle = activeFilter === 'cheapest' ? 'Lowest approved prices' : 'Approved product matches'
+  const productSectionTitle = sortMode === 'lowest_price' ? 'Products · lowest listed price first' : sortMode === 'newest_report' ? 'Recently reported products' : 'Products · store coverage first'
 
   return (
     <div className="gr-wide gr-browse">
@@ -850,6 +854,7 @@ function SearchScreen({
             type="button"
             onClick={() => {
               setActiveFilter(filter)
+              setSortMode(filter === 'verified' ? 'highest_confidence' : filter === 'deals' ? 'newest_report' : 'lowest_price')
               setActiveCategory(filter === 'household' ? 'household' : '')
             }}
             aria-pressed={activeFilter === filter}
@@ -889,19 +894,19 @@ function SearchScreen({
       <div className="mt-3 grid gap-2 sm:grid-cols-4">
         <label className="filter-select-label">Category<select value={activeCategory} onChange={(event) => setActiveCategory(event.target.value)} className="filter-select"><option value="">All categories</option>{categories.map((category) => <option key={category.value} value={category.value}>{category.label}</option>)}</select></label>
         <label className="filter-select-label">Store<select value={activeStoreId} onChange={(event) => setActiveStoreId(event.target.value)} className="filter-select"><option value="">All stores</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select></label>
-        <label className="filter-select-label">Price<select value={priceMode} onChange={(event) => setPriceMode(event.target.value)} className="filter-select"><option value="">Any price</option><option value="under10">Under $10</option></select></label>
-        <label className="filter-select-label">Sort<select value={sortMode} onChange={(event) => setSortMode(event.target.value)} className="filter-select"><option value="cheapest_unit_price">Lowest price</option><option value="newest_report">Recently verified</option><option value="highest_confidence">Most trusted</option></select></label>
+        <label className="filter-select-label">Price<select value={priceMode} onChange={(event) => setPriceMode(event.target.value)} className="filter-select"><option value="">Any price</option><option value="under10">Listed price under $10</option></select></label>
+        <label className="filter-select-label">Sort<select value={sortMode} onChange={(event) => setSortMode(event.target.value)} className="filter-select"><option value="lowest_price">Lowest listed price</option>{shopperFilters.unit ? <option value="cheapest_unit_price">Lowest price per {shopperFilters.unit}</option> : null}<option value="newest_report">Recently reported</option><option value="highest_confidence">Store coverage / source confidence</option></select></label>
       </div>
       <div className="mt-3 grid gap-2 sm:grid-cols-3">
         {[['brand','Brand','brands'],['size','Package size','sizes'],['claim','Product name / label claim','claims'],['verified_claim','Staff-checked label claim','verified_claims'],['allergen','Label declares allergen','allergens']].map(([key,label,list]) => <label key={key} className="filter-select-label">{label}<select className="filter-select" value={shopperFilters[key]} onChange={event=>setShopperFilters(old=>({...old,[key]:event.target.value}))}><option value="">Any</option>{[...new Set([...(searchData.catalog_filter_options?.[list]||[]),shopperFilters[key]].filter(Boolean))].map(value=><option key={value}>{value}</option>)}</select></label>)}
       </div>
       <div className="mt-3 grid gap-2 sm:grid-cols-3">
-        <label className="filter-select-label">Comparable unit<select className="filter-select" value={shopperFilters.unit} onChange={event=>setShopperFilters(old=>({...old,unit:event.target.value,max_unit_price:''}))}><option value="">Any unit</option><option value="oz">Per ounce (weight)</option><option value="lb">Per pound</option></select></label>
+        <label className="filter-select-label">Comparable unit<select className="filter-select" value={shopperFilters.unit} onChange={event=>{setShopperFilters(old=>({...old,unit:event.target.value,max_unit_price:''}));setSortMode(event.target.value?'cheapest_unit_price':'lowest_price')}}><option value="">Any unit</option><option value="oz">Per ounce (weight)</option><option value="lb">Per pound</option></select></label>
         {shopperFilters.unit ? <label className="filter-select-label">Maximum $ / {shopperFilters.unit}<input className="filter-select" type="number" min="0.01" step="0.01" value={shopperFilters.max_unit_price} onChange={event=>setShopperFilters(old=>({...old,max_unit_price:event.target.value}))} placeholder="Any amount"/></label>:null}
         <label className="filter-select-label">Price freshness<select className="filter-select" value={shopperFilters.freshness} onChange={event=>setShopperFilters(old=>({...old,freshness:event.target.value}))}><option value="">All eligible prices</option><option value="current">Current</option><option value="aging">Aging — still eligible</option></select></label>
       </div>
       <p className="mt-2 text-xs text-slate-600">Name-based claims are not verified. Staff-checked claims and declared allergens require exact-package label evidence. Unknown allergens are not treated as absent; always check the package. Unit-price filters compare compatible weight units only.</p>
-      <button type="button" className="mt-2 text-sm font-bold text-emerald-800 underline" onClick={()=>{setShopperFilters({brand:'',size:'',claim:'',verified_claim:'',allergen:'',unit:'',max_unit_price:'',freshness:''});setCatalogFilters({animal:'',type:'',cut:''});setActiveStoreId('');setPriceMode('')}}>Clear filters</button>
+      <button type="button" className="mt-2 text-sm font-bold text-emerald-800 underline" onClick={()=>{setShopperFilters({brand:'',size:'',claim:'',verified_claim:'',allergen:'',unit:'',max_unit_price:'',freshness:''});setCatalogFilters({animal:'',type:'',cut:''});setActiveStoreId('');setPriceMode('');setSortMode('lowest_price')}}>Clear filters</button>
       </div>
       </aside>
       <div className="gr-results">
@@ -2511,7 +2516,7 @@ function App() {
   }, [])
   const [priceMode, setPriceMode] = useState('')
   const [activeStoreId, setActiveStoreId] = useState('')
-  const [sortMode, setSortMode] = useState('cheapest_unit_price')
+  const [sortMode, setSortMode] = useState('lowest_price')
   const [stores, setStores] = useState([])
   const [selectedStoreId, setSelectedStoreId] = useState(initialRouteRef.current.storeId || null)
   const [storeDetail, setStoreDetail] = useState(null)
@@ -2699,15 +2704,16 @@ function App() {
       if (activeCategory) Object.entries(catalogFilters).forEach(([key, value]) => { if (value) params.set('catalog_' + key, value) })
       if (activeStoreId) params.set('store', activeStoreId)
       Object.entries(shopperFilters).forEach(([key,value])=>{if(value)params.set(key,value)})
-      params.set('sort', activeFilter === 'verified' ? 'highest_confidence' : activeFilter === 'deals' ? 'newest_report' : sortMode)
+      params.set('sort', sortMode === 'cheapest_unit_price' && !shopperFilters.unit ? 'lowest_price' : sortMode)
+      if (priceMode) params.set('price_mode', priceMode)
       const data = await getJson(`/api/search?${params.toString()}`)
       if (requestId !== searchRequestId.current) return
-      setSearchData({ products: data.products || [], reports: data.reports || [], catalog_facets: data.catalog_facets || [], catalog_filter_options: data.catalog_filter_options || {} })
+      setSearchData({ products: data.products || [], reports: data.reports || [], best_reports: data.best_reports || [], catalog_facets: data.catalog_facets || [], catalog_filter_options: data.catalog_filter_options || {} })
       setSearchState({ loading: false, error: '' })
     } catch (error) {
       if (requestId === searchRequestId.current) setSearchState({ loading: false, error: error.message })
     }
-  }, [activeCategory, activeFilter, activeStoreId, debouncedSearchTerm, sortMode, catalogFilters, shopperFilters])
+  }, [activeCategory, activeFilter, activeStoreId, debouncedSearchTerm, sortMode, catalogFilters, shopperFilters, priceMode])
 
   const loadProductDetail = useCallback(async () => {
     if (!selectedProductId) return
