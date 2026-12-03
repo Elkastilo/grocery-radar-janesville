@@ -12,7 +12,7 @@ const { cleanCatalogFacets, suggestCatalogFacets } = require("./src/catalogFacet
 const { CLAIMS, ALLERGENS, productIntelligence, verifyAttributePayload, comparableWeightPrice, applyCategoryAlias } = require("./src/productIntelligence");
 let categoryAliases = [];
 const { classifyMeat } = require("./src/meatClassification");
-const { inferIntakeCategory } = require("./src/groceryCategory");
+const { inferIntakeCategory, finishedProductClassification } = require("./src/groceryCategory");
 const { securityHeaders } = require("./src/securityHeaders");
 const { safeRemoteFetch, safeCategoryRemoteFetch, safeRemoteJsonFetch, CATEGORY_DEFAULTS, validateRemoteUrl, SafeFetchError } = require("./src/safeRemoteFetch");
 const { createProductImagePreviewHandler, storeSanitizedRemoteImage, RemoteImageError } = require("./src/remoteProductImage");
@@ -20210,6 +20210,25 @@ function applyCatalogRules(fields,rules) {
   const facets=applyCategoryAlias(result.catalog_facets,result.catalog_category,categoryAliases)||result.catalog_facets;
   return {...result,catalog_facets:facets,intelligence:productIntelligence({...result,category:result.catalog_category},facets)};
 }
+// Read-only classification audit. Reviewed manager classifications are excluded.
+app.get("/api/admin/catalog-intelligence/classification-audit",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const rows=await all("SELECT id,display_name,category,default_storage_condition,product_attributes_json FROM products WHERE status='active' ORDER BY display_name,id");
+  const suggestions=[];
+  let reviewed=0;
+  for(const row of rows){
+    const saved=parseMetadataJson(row.product_attributes_json).import_classification;
+    if(Number(saved?.version)>=3){reviewed++;continue;}
+    const candidate=finishedProductClassification({name:row.display_name,category:row.category,default_storage_condition:row.default_storage_condition});
+    if(!candidate)continue;
+    const current=publicCatalogFacets(row,row.display_name)||{};
+    const proposed=applyCategoryAlias(candidate.facets,candidate.department,categoryAliases)||candidate.facets;
+    if(row.category===candidate.department&&(current.type||"")===(proposed.type||"")&&(current.cut||"")===(proposed.cut||""))continue;
+    suggestions.push({id:row.id,name:row.display_name,from_department:row.category,current:{type:current.type||"",cut:current.cut||""},department:candidate.department,...proposed,reason:candidate.reason});
+  }
+  const offset=Math.max(0,Math.min(suggestions.length,Number.parseInt(request.query.offset,10)||0));
+  response.setHeader("Cache-Control","no-store");
+  response.json({scanned:rows.length,reviewed_excluded:reviewed,total:suggestions.length,offset,suggestions:suggestions.slice(offset,offset+100)});
+}));
 app.get("/api/admin/catalog-intelligence",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
   const rows=await all("SELECT id,display_name,category,preferred_brand,default_size_text,default_storage_condition,upc,variant,product_attributes_json FROM products WHERE status='active' ORDER BY display_name,id");
   const groups=new Map();
