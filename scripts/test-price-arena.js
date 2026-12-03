@@ -187,6 +187,7 @@ async function integrationTests() {
 
     const db2 = openDb(app.dataDir); const seventh = await run(db2, "INSERT INTO stores (name,address,city,state,active,created_at) VALUES ('Arena Store 7','7 Arena Rd','Janesville','WI',1,?)", [now]);
     await run(db2, "INSERT INTO price_reports (user_id,store_id,product_id,item_name,category,price,quantity,unit,unit_price,proof_type,confidence,status,price_type,source_date,reviewed_at,submitted_at,expires_at,location_verification_status) VALUES (?,?,?,'Arena Product 2','pantry',0.50,1,'each',0.50,'receipt_photo','high','approved','regular',?,?,?,?, 'not_required')", [owner.id, seventh.lastID, productIds[1], today, now, now, farFuture]);
+    await run(db2, "UPDATE price_reports SET size_text='1 each' WHERE product_id=? AND store_id=?", [productIds[1], seventh.lastID]);
     const release = await get(db2, "SELECT status,published_at FROM homepage_patch_notes WHERE version_label='v0.9.7'"); assert.deepEqual(release, { status: "draft", published_at: null }); await close(db2);
     const withSeventh = await fetch(`${app.baseUrl}/api/savings/products/${productIds[1]}/comparison`).then((response) => response.json());
     assert.ok(withSeventh.comparison.stores.some((row) => row.store_name === "Arena Store 7"), "A newly added active Janesville store must participate without a code change.");
