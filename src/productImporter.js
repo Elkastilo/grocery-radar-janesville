@@ -384,7 +384,7 @@ function extractProduct(htmlInput, sourceUrl, stores = []) {
 function normalizeMatch(value) { return text(value, 300).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
 
 function duplicateSizeKey(value) {
-  return normalizeMatch(String(value || "").toLowerCase().replace(/\b(?:ounces?|ozs)\b/g, "oz").replace(/\b(?:pounds?|lbs)\b/g, "lb").replace(/\b(?:counts?|count)\b/g, "ct").replace(/(\d)\s*(oz|lb|ct|g|kg|ml)\b/g, "$1 $2"));
+  return normalizeMatch(String(value || "").toLowerCase().replace(/(\d)\s*[×x]\s*(?=\d)/g, "$1 x ").replace(/\b(?:ounces?|ozs)\b/g, "oz").replace(/\b(?:pounds?|lbs)\b/g, "lb").replace(/\b(?:counts?|count)\b/g, "ct").replace(/(\d)\s*(oz|lb|ct|g|kg|ml)\b/g, "$1 $2"));
 }
 
 function duplicateProductUrl(value) {
