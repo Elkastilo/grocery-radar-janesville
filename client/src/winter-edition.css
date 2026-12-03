@@ -131,7 +131,7 @@
 .winter-edition .winter-plan .text-4xl{font-size:1.55rem}
 .winter-edition .winter-plan>div>div:last-child{padding:7px 14px}
 .winter-edition .winter-plan-snowflake,.winter-edition .seasonal-plan-snowflake{color:#c1e6ff}
-.winter-coverage{display:flex;gap:8px;align-items:center;font-size:.84rem;font-weight:700;margin:10px 0;padding:10px 13px;border-radius:12px}
+.gr-list-page .winter-coverage{display:flex;gap:8px;align-items:center;font-size:.84rem;font-weight:700;margin:10px 0;padding:10px 13px;border-radius:12px}
 .winter-coverage.is-complete{color:#136343;background:#edf9f2;border:1px solid #c7e8d5}
 .winter-coverage.is-partial{color:#884b13;background:#fffaee;border:1px solid #eed9ac}
 .winter-list-count{border-radius:999px;background:#e0efff;color:#21567e;padding:4px 9px;font-size:.8rem}
@@ -167,3 +167,16 @@
  .winter-edition .winter-plan{padding:12px}.winter-edition .winter-plan>div{gap:8px}.winter-edition .winter-plan>div>div:last-child{padding:6px 8px}
 }
 @media(prefers-reduced-motion:reduce){.winter-edition .winter-flurries>span{animation:none;display:none}.winter-edition .winter-motion-toggle{display:none}.winter-edition .winter-feature{transition:none}.winter-edition .winter-feature:hover{transform:none}}
+
+.winter-store-footer{width:100%}
+.winter-ranking-preview{padding:18px;margin-top:16px}
+.winter-ranking-caption{font-size:.83rem;color:#52677d;margin:8px 0 14px}
+.winter-ranking-row{display:grid;grid-template-columns:minmax(100px,1fr) minmax(80px,2fr) auto;gap:12px;align-items:center;width:100%;padding:9px 0;color:#153b66;text-align:left;font-weight:700;font-size:.85rem}
+.winter-ranking-track{height:11px;border-radius:999px;background:#e0edf8;overflow:hidden}
+.winter-ranking-track>span{display:block;height:100%;background:linear-gradient(90deg,#6cb8e3,#1c64a5);border-radius:999px}
+.winter-edition .gr-browse .gr-market-card>div:last-child{display:flex;align-items:stretch}
+.winter-edition .gr-browse .gr-market-card>div:last-child>.winter-add-button{flex:1;min-width:0}
+.winter-edition .gr-browse .gr-market-card>div:last-child>a{font-size:.73rem;order:3;width:100%}
+.winter-edition .winter-report-card>button>div:nth-child(2) .text-2xl{color:#155b93}
+.winter-edition .gr-list-page .winter-plan .text-amber-100,.winter-edition .gr-list-page .winter-plan .text-amber-50{color:#e4f3ff}
+@media(max-width:620px){.winter-edition .gr-browse .gr-market-card>div:last-child>.winter-add-button{flex:1 1 100%;width:100%}}
