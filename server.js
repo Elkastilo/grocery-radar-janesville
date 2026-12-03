@@ -558,7 +558,7 @@ function pendingCatalogFacets(input, department) {
   }, department);
   const inferred = suggestCatalogFacets({ name: input.name || input.item_name }, department);
   const facets = applyCategoryAlias(supplied || inferred,department,categoryAliases) || supplied || inferred;
-  return facets ? JSON.stringify({ department, version: 2, ...facets }) : null;
+  return facets ? JSON.stringify({ department, version: input.confirm_classification === true && supplied?.type ? 3 : 2, ...facets }) : null;
 }
 
 function formatReport(row) {
@@ -18516,6 +18516,10 @@ app.post("/api/admin/product-url-imports/batch", requireAdminAccess, requireLogg
       const normalizedOverallConfidence = currentPrice === null && input.overall_confidence === "high" ? "medium" : input.overall_confidence || "low";
       const draft = cleanImportRowDraft({ ...input, price: currentPrice ?? "", regular_price: regularPrice ?? "", sale_price: input.sale_price ?? inferredSale, ...urlImportPriceFields(input, currentPrice), item_name: input.name || input.item_name, store_id: itemStore.id, proof_type: "no_photo", source_url: input.product_url || categorySourceUrl, source_title: input.name || input.item_name, source_checked_at: request.body.source_timestamp || now, extraction_confidence: normalizedOverallConfidence, status: "ready_for_review" });
       if (!draft.item_name) throw Object.assign(new Error("Every selected product needs a name."), { statusCode: 400 });
+      const reviewedFacets=cleanCatalogFacets({animal:input.catalog_animal,type:input.catalog_type,cut:input.catalog_cut},draft.category);
+      const inferredFacets=suggestCatalogFacets({name:draft.item_name},draft.category);
+      if(draft.category==="other"||!(reviewedFacets?.type||inferredFacets?.type))throw Object.assign(new Error("Choose a valid department and product type before approving this category import."),{statusCode:400});
+
       let itemSourceUrl;
       try { itemSourceUrl = validateRemoteUrl(draft.source_url).toString(); }
       catch { throw Object.assign(new Error(`Product source URL is invalid for ${draft.item_name}.`), { statusCode: 400 }); }
