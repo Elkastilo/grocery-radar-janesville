@@ -106,9 +106,24 @@ function dairyProductIdentity(fields={}) {
   return result("Cheese",variety);
 }
 
+// Identify a baked product before interpreting its fruit, nuts, or flavor as a department.
+function bakeryProductIdentity(fields={}) {
+  const name=String(fields.name||"").normalize("NFKC").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
+  const result=(type,cut="")=>({department:"bakery",facets:{animal:"",type,cut}});
+  if(!name||/\b(?:frozen|freeze dried|ice cream|pot pies?|shepherds? pie|cottage pie|meat pies?|chicken pies?|pizza|dog|cat|candles?|air freshener|protein bars?|granola bars?|cereal|flavou?ring|extract|syrup|seasoning|baking mix|pie filling|pie crusts?|pie shells?|donut mix|doughnut mix|cake mix|muffin mix|cookie mix|brownie mix|pudding mix|donut maker|pie pans?)\b/.test(name))return null;
+  if(/\b(?:donuts?|doughnuts?)\b/.test(name)&&!/\b(?:donuts?|doughnuts?)\s+(?:flavou?red|flavor|flavour|cereal|cookies?|candy|chips|coffee)\b/.test(name))return result("Donuts",/\b(?:donut|doughnut) holes?\b/.test(name)?"Donut Holes":/\bfilled\b/.test(name)?"Filled Donuts":/\bglazed\b/.test(name)?"Glazed Donuts":/\bpowdered\b/.test(name)?"Powdered Donuts":/\bcake (?:donuts?|doughnuts?)\b/.test(name)?"Cake Donuts":/\bfrosted\b/.test(name)?"Frosted Donuts":"");
+  if(/\b(?:macaroons?|macarons?)\b/.test(name)&&!/\b(?:macaroons?|macarons?)\s+(?:flavou?red|flavor|flavour|candy|coffee)\b/.test(name))return result("Cookies & Macaroons",/\bmacaroons?\b/.test(name)?(/\bcoconut\b/.test(name)?"Coconut Macaroons":"Macaroons"):"Macarons");
+  if(/\bpies?\b/.test(name)&&!/\b(?:pies?\s+(?:flavou?red|flavor|flavour|spice|crackers?|cookies?|candy|coffee)|pie spice|apple pie bars?|pie bites?)\b/.test(name)){
+    const varieties=[["Dutch Apple Pie",/\bdutch apple\b/],["Apple Pie",/\bapple\b/],["Pecan Pie",/\bpecan\b/],["Pumpkin Pie",/\bpumpkin\b/],["Cherry Pie",/\bcherry\b/],["Blueberry Pie",/\bblueberry\b/],["Key Lime Pie",/\bkey lime\b/],["Sweet Potato Pie",/\bsweet potato\b/],["Lemon Meringue Pie",/\blemon meringue\b/],["Cream Pie",/\bcream pie\b/]];
+    const variety=varieties.find(([,p])=>p.test(name))?.[0];
+    if(variety||/\b(?:bake shop|bakery|dessert|fruit pie)\b/.test(name))return result("Pies",variety||"");
+  }
+  return null;
+}
+
 function inferGroceryCategory(value) {
   const name = String(value || "").normalize("NFKC").toLowerCase().replace(/[’']/g, "").replace(/[-–—]/g, " ");
-  const eggIdentity = dairyProductIdentity({name}) || eggProductIdentity({name});
+  const eggIdentity = bakeryProductIdentity({name}) || dairyProductIdentity({name}) || eggProductIdentity({name});
   if (eggIdentity) return eggIdentity.department;
   // Recognize the sold product rather than an ingredient or flavor.
   if (/\b(?:dog|cat|puppy|kitten)\s+(?:food|treats?|litter|kibble|biscuits?)\b|\bcat litter\b/.test(name)) return "pet";
@@ -138,4 +153,4 @@ function inferIntakeCategory(name) {
   return "other";
 }
 
-module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity, dairyProductIdentity };
+module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity, dairyProductIdentity, bakeryProductIdentity };
