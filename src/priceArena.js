@@ -31,6 +31,38 @@ function isConditionalOffer(row) {
   return CONDITIONAL_TYPES.has(String(row.price_type || "regular").toLowerCase()) || /coupon|loyalty|reward|member|card required|must buy|buy \d|limit \d|with app/.test(conditions) || Number(row.multibuy_quantity || 0) > 1;
 }
 
+// Savings compare the shelf offer amount, never the normalized comparison price
+// against a package-level regular price. Ambiguous bases are not advertised.
+function savingsOffer(row) {
+  const price=itemPriceValue(row), basis=String(row.price_basis||"").toLowerCase();
+  const unit=comparisonUnit(row),size=String(row.size_text||"").trim().toLowerCase();
+  if(price===null)return null;
+  if(basis==="package"||basis==="each"||(!basis&&["package","each"].includes(unit))) {
+    return {price,basis:"package",size,label:"per package"};
+  }
+  if(["lb","oz","fl oz","kg","g","ct","count"].includes(unit)&&basis==="per_"+unit.replace(" ","_")&&Math.abs(price-(comparisonPriceValue(row)??-1))<.005) {
+    return {price,basis:"per_"+unit,size,label:"per "+unit};
+  }
+  return null;
+}
+function savingsDifference(row,previous=null) {
+  const current=savingsOffer(row);
+  if(!current)return null;
+  let before;
+  if(previous){
+    const prior=savingsOffer(previous);
+    if(!prior||prior.basis!==current.basis||!prior.size||prior.size!==current.size||isConditionalOffer(row)||isConditionalOffer(previous))return null;
+    before=prior.price;
+  }else{
+    // A regular-price field is a shelf/package amount. Only compare it to
+    // another package amount, or an explicit variable-weight per-pound offer.
+    if(current.basis!=="package"&&current.basis!=="per_lb")return null;
+    before=Number(row.regular_price);
+  }
+  if(!Number.isFinite(before)||before<=current.price||before-current.price<.005)return null;
+  return {previous_price:before,current_price:current.price,dollar_drop:Number((before-current.price).toFixed(2)),percent_drop:Number(((before-current.price)/before*100).toFixed(1)),price_basis_label:current.label};
+}
+
 function comparableRows(rows, mode = "all") {
   return rows.filter((row) => priceValue(row) != null && (mode !== "unconditional" || !isConditionalOffer(row)));
 }
@@ -179,4 +211,4 @@ function sizeCompatible(source, target) {
   return true;
 }
 
-module.exports = { CONDITIONAL_TYPES, DIETARY_KEYS, parseObject, priceValue, comparisonPriceValue, itemPriceValue, comparisonUnit, isConditionalOffer, comparableRows, bestRowsByProductStore, productComparison, storeLeaderboard, categoryLeaderboards, optimizeBasket, dietaryConflicts, sizeCompatible };
+module.exports = { savingsOffer, savingsDifference, CONDITIONAL_TYPES, DIETARY_KEYS, parseObject, priceValue, comparisonPriceValue, itemPriceValue, comparisonUnit, isConditionalOffer, comparableRows, bestRowsByProductStore, productComparison, storeLeaderboard, categoryLeaderboards, optimizeBasket, dietaryConflicts, sizeCompatible };
