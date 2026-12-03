@@ -791,6 +791,8 @@ function SearchScreen({
   setActiveCategory,
   catalogFilters,
   setCatalogFilters,
+  shopperFilters,
+  setShopperFilters,
   priceMode,
   setPriceMode,
   activeStoreId,
@@ -912,6 +914,11 @@ function SearchScreen({
         <label className="filter-select-label">Price<select value={priceMode} onChange={(event) => setPriceMode(event.target.value)} className="filter-select"><option value="">Any price</option><option value="under10">Under $10</option></select></label>
         <label className="filter-select-label">Sort<select value={sortMode} onChange={(event) => setSortMode(event.target.value)} className="filter-select"><option value="cheapest_unit_price">Lowest price</option><option value="newest_report">Recently verified</option><option value="highest_confidence">Most trusted</option></select></label>
       </div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+        {[['brand','Brand','brands'],['size','Package size','sizes'],['claim','Product label claim','claims']].map(([key,label,list]) => <label key={key} className="filter-select-label">{label}<select className="filter-select" value={shopperFilters[key]} onChange={event=>setShopperFilters(old=>({...old,[key]:event.target.value}))}><option value="">Any</option>{[...new Set([...(searchData.catalog_filter_options?.[list]||[]),shopperFilters[key]].filter(Boolean))].map(value=><option key={value}>{value}</option>)}</select></label>)}
+      </div>
+      <p className="mt-2 text-xs text-slate-600">Label claims are based on product names, not independently verified dietary or allergen information. Always check the package.</p>
+      <button type="button" className="mt-2 text-sm font-bold text-emerald-800 underline" onClick={()=>{setShopperFilters({brand:'',size:'',claim:''});setCatalogFilters({animal:'',type:'',cut:''});setActiveStoreId('');setPriceMode('')}}>Clear filters</button>
       </div>
       </section>
 
@@ -1126,6 +1133,17 @@ function ProductDetailScreen({ detail, loading, error, openScreen, onBack, addTo
   )
 }
 
+function guestQualityBrowserId() {
+  const key = 'gr-guest-quality-browser'
+  try {
+    let value = localStorage.getItem(key)
+    if (!value) { value = crypto.randomUUID(); localStorage.setItem(key, value) }
+    return value
+  } catch { return crypto.randomUUID() }
+}
+function readGuestQualityKeys() {
+  try { return JSON.parse(localStorage.getItem('gr-guest-quality-keys') || '{}') || {} } catch { return {} }
+}
 function QualitySection({ product, storeGroups, quality = {}, me, reload }) {
   const [open, setOpen] = useState(false)
   const [storeId, setStoreId] = useState(storeGroups[0]?.store_id || '')
@@ -1135,6 +1153,13 @@ function QualitySection({ product, storeGroups, quality = {}, me, reload }) {
   const [message, setMessage] = useState('')
   const [reportingId, setReportingId] = useState(null)
   const [reportReason, setReportReason] = useState('spam')
+  const [browserId] = useState(guestQualityBrowserId)
+  const [guestKeys, setGuestKeys] = useState(readGuestQualityKeys)
+  const [confirmPurchase, setConfirmPurchase] = useState(false)
+  const [website, setWebsite] = useState('')
+  const [sendingReview, setSendingReview] = useState(false)
+  const rememberGuestKeys = (keys) => { setGuestKeys(keys); try { localStorage.setItem('gr-guest-quality-keys', JSON.stringify(keys)) } catch {} }
+  useEffect(() => { setStoreId(storeGroups[0]?.store_id || ''); setOpen(false); setMessage(''); setConfirmPurchase(false); setRating(0); setTags([]); setComment('') }, [product.id])
   const availableTags = product.category === 'produce'
     ? ['fresh', 'good quality', 'overripe', 'underripe', 'bruised / damaged', 'mold/spoilage observed', 'near expiration', 'great shelf life']
     : product.category === 'prepared food'
@@ -1144,31 +1169,40 @@ function QualitySection({ product, storeGroups, quality = {}, me, reload }) {
   const linkedReport = selectedGroup?.reports?.[0]
   const submit = async (event) => {
     event.preventDefault()
+    if (sendingReview) return
+    setSendingReview(true)
     try {
-      await postJson('/api/quality-reviews', { product_id: product.id, store_id: storeId, price_report_id: linkedReport?.id, rating, tags, comment })
-      setMessage('Thanks. Your quality observation is now visible.')
-      setOpen(false); setRating(0); setComment(''); setTags([])
+      const data = await postJson(me?.loggedIn ? '/api/quality-reviews' : '/api/guest-quality-reviews', { product_id: product.id, store_id: Number(storeId), price_report_id: linkedReport?.id, rating, tags, comment, browser_id: browserId, confirm_purchase: confirmPurchase, website })
+      if (data.removal_token) rememberGuestKeys({ ...guestKeys, [data.id]: { token: data.removal_token, productId: product.id } })
+      setMessage(data.message || 'Thanks for your quality observation.')
+      setOpen(false); setRating(0); setComment(''); setTags([]); setConfirmPurchase(false)
       reload()
-    } catch (submitError) { setMessage(submitError.message) }
+    } catch (submitError) { setMessage(submitError.message) } finally { setSendingReview(false) }
   }
   const markHelpful = async (reviewId) => {
     try { await postJson(`/api/quality-reviews/${reviewId}/helpful`, {}); setMessage('Marked helpful.'); reload() }
     catch (actionError) { setMessage(actionError.message) }
   }
   const reportReview = async (reviewId) => {
-    try { await postJson(`/api/quality-reviews/${reviewId}/report`, { reason: reportReason }); setMessage('Review reported for moderation.'); setReportingId(null) }
+    try { await postJson(`/api/guest-quality-reviews/${reviewId}/report`, { reason: reportReason, browser_id: browserId }); setMessage('Review reported for moderation.'); setReportingId(null) }
     catch (actionError) { setMessage(actionError.message) }
   }
   const removeOwnReview = async (reviewId) => {
     if (!window.confirm('Remove your quality review?')) return
-    try { await apiFetch(`/api/quality-reviews/${reviewId}`, { method: 'DELETE' }); setMessage('Review removed.'); reload() }
+    try {
+      if (reviewId < 0) {
+        await postJson(`/api/guest-quality-reviews/${reviewId}/remove`, { removal_token: guestKeys[reviewId]?.token })
+        const keys = { ...guestKeys }; delete keys[reviewId]; rememberGuestKeys(keys)
+      } else await apiFetch(`/api/quality-reviews/${reviewId}`, { method: 'DELETE' })
+      setMessage('Review removed.'); reload()
+    }
     catch (actionError) { setMessage(actionError.message) }
   }
   return (
     <section className="mt-5 rounded-2xl bg-white p-5 shadow-soft ring-1 ring-slate-100" aria-labelledby="quality-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h2 id="quality-heading" className="text-xl font-black text-slate-950">Quality at these stores</h2><p className="mt-1 font-semibold text-slate-500">Recent conditions are separate from price accuracy.</p></div>
-        <button type="button" onClick={() => me?.loggedIn ? setOpen((value) => !value) : setMessage('Sign in to rate your purchase.')} className="rounded-full bg-emerald-700 px-5 py-3 font-black text-white">Rate your purchase</button>
+        <button type="button" disabled={!storeGroups.length} onClick={() => { setOpen((value) => !value); setMessage('') }} className="rounded-full bg-emerald-700 px-5 py-3 font-black text-white">Rate your purchase</button>
       </div>
       <div className="mt-4 flex flex-wrap gap-3" aria-label="Quality rating summary">
         <span className="rounded-full bg-amber-50 px-3 py-2 font-black text-amber-900">Recent: {quality.recent_rating ? `${quality.recent_rating} / 5` : 'No ratings yet'} ({quality.recent_count || 0})</span>
@@ -1176,13 +1210,17 @@ function QualitySection({ product, storeGroups, quality = {}, me, reload }) {
       </div>
       {message ? <p role="status" className="mt-3 rounded-xl bg-emerald-50 p-3 font-bold text-emerald-900">{message}</p> : null}
       {open ? <form onSubmit={submit} className="mt-4 space-y-4 rounded-2xl bg-slate-50 p-4">
+        {!me?.loggedIn ? <p className="text-sm font-semibold text-slate-600">No account required. Guest reviews appear as Community Shopper after moderation. Please do not include names, contact details or receipt numbers.</p> : null}
+        {!me?.loggedIn ? <div hidden aria-hidden="true"><label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={event => setWebsite(event.target.value)} /></label></div> : null}
         <label className="block font-black">Store<select className="field mt-1" value={storeId} onChange={(event) => setStoreId(event.target.value)} required><option value="">Choose store</option>{storeGroups.map((group) => <option key={group.store_id} value={group.store_id}>{group.store_name}</option>)}</select></label>
         <fieldset><legend className="font-black">Quality</legend><div className="mt-2 flex flex-wrap gap-2">{[1,2,3,4,5].map((value) => <label key={value} className={`min-h-12 cursor-pointer rounded-xl px-3 py-3 font-black ring-2 ${rating === value ? 'bg-amber-100 ring-amber-500' : 'bg-white ring-slate-200'}`}><input className="sr-only" type="radio" name="quality-rating" value={value} checked={rating === value} onChange={() => setRating(value)} required />{value} <Star className="inline h-4 w-4" aria-hidden="true" /><span className="sr-only"> out of 5</span></label>)}</div></fieldset>
         <fieldset><legend className="font-black">Optional observations</legend><div className="mt-2 flex flex-wrap gap-2">{availableTags.map((tag) => <label key={tag} className="rounded-xl bg-white px-3 py-2 font-bold ring-1 ring-slate-200"><input type="checkbox" className="mr-2" checked={tags.includes(tag)} onChange={() => setTags((current) => current.includes(tag) ? current.filter((item) => item !== tag) : [...current, tag])} />{titleCase(tag)}</label>)}</div></fieldset>
         <label className="block font-black">Short comment (optional)<textarea className="field mt-1" rows="3" maxLength="400" value={comment} onChange={(event) => setComment(event.target.value)} /></label>
-        <button type="submit" className="min-h-12 rounded-xl bg-emerald-700 px-5 font-black text-white">Submit review</button>
+        {!me?.loggedIn ? <label className="flex items-start gap-2 text-sm font-semibold"><input type="checkbox" required checked={confirmPurchase} onChange={event => setConfirmPurchase(event.target.checked)} />I purchased this product at the selected store. I understand the review is not receipt-verified.</label> : null}
+        <button type="submit" disabled={sendingReview || !rating || !storeId || (!me?.loggedIn && !confirmPurchase)} className="min-h-12 rounded-xl bg-emerald-700 px-5 font-black text-white disabled:opacity-50">{sendingReview ? 'Submitting…' : 'Submit review'}</button>
       </form> : null}
-      <div className="mt-5 space-y-3">{(quality.reviews || []).map((review) => <article key={review.id} className="rounded-2xl bg-slate-50 p-4"><div className="flex flex-wrap justify-between gap-2"><strong>{review.username}</strong><span className="font-black" aria-label={review.rating_label}>{'★'.repeat(review.rating)}{'☆'.repeat(5-review.rating)} · {review.rating_label}</span></div><p className="mt-1 text-sm font-bold text-slate-500">{review.store_name} · {shortDate(review.review_date)} {review.verified_purchase ? '· ✓ Verified purchase' : ''}</p>{review.comment ? <p className="mt-2 font-semibold text-slate-700">“{review.comment}”</p> : null}{review.tags?.length ? <p className="mt-2 text-sm font-bold text-slate-500">{review.tags.map(titleCase).join(' · ')}</p> : null}<div className="mt-3 flex flex-wrap items-center gap-2">{me?.loggedIn && !review.is_owner ? <><button type="button" onClick={() => markHelpful(review.id)} className="min-h-11 rounded-xl bg-white px-3 font-bold ring-1 ring-slate-200">Helpful ({review.helpful_count || 0})</button><button type="button" onClick={() => setReportingId(reportingId === review.id ? null : review.id)} className="min-h-11 rounded-xl bg-white px-3 font-bold ring-1 ring-slate-200">Report review</button></> : null}{review.is_owner ? <button type="button" onClick={() => removeOwnReview(review.id)} className="min-h-11 rounded-xl bg-white px-3 font-bold text-rose-700 ring-1 ring-rose-200">Remove my review</button> : null}</div>{reportingId === review.id ? <div className="mt-3 flex flex-wrap items-end gap-2"><label className="font-bold">Reason<select className="field mt-1" value={reportReason} onChange={(event) => setReportReason(event.target.value)}><option value="spam">Spam</option><option value="harassment">Harassment</option><option value="offensive">Offensive</option><option value="not about this product">Not about this product</option><option value="misleading">Misleading</option><option value="safety concern">Safety concern</option><option value="other">Other</option></select></label><button type="button" onClick={() => reportReview(review.id)} className="min-h-12 rounded-xl bg-slate-800 px-4 font-black text-white">Send report</button></div> : null}</article>)}</div>
+      {Object.entries(guestKeys).filter(([id, key]) => Number(key.productId) === Number(product.id) && !(quality.reviews || []).some(review => String(review.id) === id)).map(([id]) => <div key={id} className="mt-3 flex flex-wrap items-center gap-2 text-sm"><span>Your guest review is not currently public.</span><button type="button" className="rounded-xl bg-slate-100 p-2 font-bold" onClick={() => removeOwnReview(Number(id))}>Remove my submission</button></div>)}
+      <div className="mt-5 space-y-3">{(quality.reviews || []).map((review) => <article key={review.id} className="rounded-2xl bg-slate-50 p-4"><div className="flex flex-wrap justify-between gap-2"><strong>{review.username}</strong><span className="font-black" aria-label={review.rating_label}>{'★'.repeat(review.rating)}{'☆'.repeat(5-review.rating)} · {review.rating_label}</span></div><p className="mt-1 text-sm font-bold text-slate-500">{review.store_name} · {shortDate(review.review_date)} {review.verified_purchase ? '· ✓ Verified purchase' : review.guest ? '· Guest observation (not receipt verified)' : ''}</p>{review.comment ? <p className="mt-2 font-semibold text-slate-700">“{review.comment}”</p> : null}{review.tags?.length ? <p className="mt-2 text-sm font-bold text-slate-500">{review.tags.map(titleCase).join(' · ')}</p> : null}<div className="mt-3 flex flex-wrap items-center gap-2">{me?.loggedIn && !review.is_owner && !review.guest ? <><button type="button" onClick={() => markHelpful(review.id)} className="min-h-11 rounded-xl bg-white px-3 font-bold ring-1 ring-slate-200">Helpful ({review.helpful_count || 0})</button></> : null}{!review.is_owner && !guestKeys[review.id] ? <button type="button" onClick={() => setReportingId(reportingId === review.id ? null : review.id)} className="min-h-11 rounded-xl bg-white px-3 font-bold ring-1 ring-slate-200">Report review</button> : null}{review.is_owner || guestKeys[review.id] ? <button type="button" onClick={() => removeOwnReview(review.id)} className="min-h-11 rounded-xl bg-white px-3 font-bold text-rose-700 ring-1 ring-rose-200">Remove my review</button> : null}</div>{reportingId === review.id ? <div className="mt-3 flex flex-wrap items-end gap-2"><label className="font-bold">Reason<select className="field mt-1" value={reportReason} onChange={(event) => setReportReason(event.target.value)}><option value="spam">Spam</option><option value="harassment">Harassment</option><option value="offensive">Offensive</option><option value="not about this product">Not about this product</option><option value="misleading">Misleading</option><option value="safety concern">Safety concern</option><option value="other">Other</option></select></label><button type="button" onClick={() => reportReview(review.id)} className="min-h-12 rounded-xl bg-slate-800 px-4 font-black text-white">Send report</button></div> : null}</article>)}</div>
       <p className="mt-4 text-sm font-semibold text-slate-500">Quality comments are community observations and may vary by purchase.</p>
     </section>
   )
@@ -2496,9 +2534,11 @@ function App() {
   const [activeFilter, setActiveFilter] = useState('cheapest')
   const [activeCategory, setCategoryState] = useState('')
   const [catalogFilters, setCatalogFilters] = useState({ animal: '', type: '', cut: '' })
+  const [shopperFilters, setShopperFilters] = useState({ brand: '', size: '', claim: '' })
   const setActiveCategory = useCallback((category) => {
     setCategoryState(category)
     setCatalogFilters({ animal: '', type: '', cut: '' })
+    setShopperFilters({ brand: '', size: '', claim: '' })
   }, [])
   const [priceMode, setPriceMode] = useState('')
   const [activeStoreId, setActiveStoreId] = useState('')
@@ -2689,15 +2729,16 @@ function App() {
       if (activeCategory) params.set('category', activeCategory)
       if (activeCategory) Object.entries(catalogFilters).forEach(([key, value]) => { if (value) params.set('catalog_' + key, value) })
       if (activeStoreId) params.set('store', activeStoreId)
+      Object.entries(shopperFilters).forEach(([key,value])=>{if(value)params.set(key,value)})
       params.set('sort', activeFilter === 'verified' ? 'highest_confidence' : activeFilter === 'deals' ? 'newest_report' : sortMode)
       const data = await getJson(`/api/search?${params.toString()}`)
       if (requestId !== searchRequestId.current) return
-      setSearchData({ products: data.products || [], reports: data.reports || [], catalog_facets: data.catalog_facets || [] })
+      setSearchData({ products: data.products || [], reports: data.reports || [], catalog_facets: data.catalog_facets || [], catalog_filter_options: data.catalog_filter_options || {} })
       setSearchState({ loading: false, error: '' })
     } catch (error) {
       if (requestId === searchRequestId.current) setSearchState({ loading: false, error: error.message })
     }
-  }, [activeCategory, activeFilter, activeStoreId, debouncedSearchTerm, sortMode, catalogFilters])
+  }, [activeCategory, activeFilter, activeStoreId, debouncedSearchTerm, sortMode, catalogFilters, shopperFilters])
 
   const loadProductDetail = useCallback(async () => {
     if (!selectedProductId) return
@@ -3045,6 +3086,8 @@ function App() {
             setActiveCategory={setActiveCategory}
             catalogFilters={catalogFilters}
             setCatalogFilters={setCatalogFilters}
+            shopperFilters={shopperFilters}
+            setShopperFilters={setShopperFilters}
             priceMode={priceMode}
             setPriceMode={setPriceMode}
             activeStoreId={activeStoreId}

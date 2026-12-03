@@ -850,6 +850,16 @@ async function main() {
     assert.equal(inferGroceryCategory("Fettuccine 16 oz"), "pantry");
     assert.equal(inferGroceryCategory("Angel Hair 16 oz"), "pantry");
   }
+  {
+    const { createDuplicateMatcher } = require("../src/productImporter");
+    const catalog = Array.from({length:2500},(_,i)=>({id:i+1,display_name:"Product "+(i+1),default_size_text:"16 oz",preferred_brand:"Example"}));
+    catalog[3]={id:4,display_name:"Angel Hair",default_size_text:"16 oz",preferred_brand:"Example",upc:"123456789012"};
+    const prior=[{id:1,approved_product_id:4,sku:"abc123",store_id:2,item_name:"Angel Hair",size_text:"16 oz",brand:"Example",source_url:"https://www.aldi.us/product/angel-hair-123"}];
+    const matcher=createDuplicateMatcher(catalog,prior);
+    for(const [fields,store] of [[{name:"Angel Hair",raw_size_text:"16 oz",brand:"Example"},1],[{name:"Angel Hair",raw_size_text:"8 oz",brand:"Example"},1],[{name:"Angel Hair",raw_size_text:"16 oz",sku:"abc123"},2],[{name:"Product 2301",raw_size_text:"16 oz",brand:"Example"},1],[{name:"Other",gtin:"123456789012"},3]]) {
+      assert.deepEqual(matcher(fields,store),findDuplicateCandidates(fields,catalog,prior,store));
+    }
+  }
   console.log("Product/category extraction, compact UI, price confidence, duplicate, SSRF, and safe image preview tests passed.");
 }
 

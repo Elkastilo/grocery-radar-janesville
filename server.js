@@ -14,7 +14,7 @@ const { inferIntakeCategory } = require("./src/groceryCategory");
 const { securityHeaders } = require("./src/securityHeaders");
 const { safeRemoteFetch, safeCategoryRemoteFetch, safeRemoteJsonFetch, CATEGORY_DEFAULTS, validateRemoteUrl, SafeFetchError } = require("./src/safeRemoteFetch");
 const { createProductImagePreviewHandler, storeSanitizedRemoteImage, RemoteImageError } = require("./src/remoteProductImage");
-const { findDuplicateCandidates, parsePrice, normalizeRetailerText } = require("./src/productImporter");
+const { findDuplicateCandidates, createDuplicateMatcher, parsePrice, normalizeRetailerText } = require("./src/productImporter");
 const { MAX_CATEGORY_PRODUCTS, CATEGORY_PRODUCT_CHOICES, CATEGORY_ENRICHMENT_MAX_REQUESTS, CATEGORY_ENRICHMENT_CONCURRENCY, CategoryImportError, categoryUrlHint, productImportReadiness, mergeCategoryProductDetails, enrichCategoryAnalysis, analyzePage, mergeWalmartStoreAnalysis } = require("./src/categoryImporter");
 const { groceryStoreRetailerMetadata, walmartDepartmentForSource, walmartStoreDepartmentUrl } = require("./src/retailerStores");
 const { parseWalmartStoreUrl } = require("./src/importers/walmart");
@@ -544,7 +544,7 @@ function publicCatalogFacets(row, name) {
   const saved = parseMetadataJson(row.product_attributes_json).import_classification;
   const existing = saved?.department === row.category ? cleanCatalogFacets(saved, row.category) : null;
   // New reviewed classifications are authoritative; legacy retailer labels are upgraded on read.
-  if (saved?.version === 2 && existing) return existing;
+  if (Number(saved?.version) >= 2 && existing) return existing;
   return suggestCatalogFacets({ name }, row.category) || existing;
 }
 
@@ -9430,19 +9430,32 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   const facetKeys = ["animal", "type", "cut"];
   const wanted = Object.fromEntries(facetKeys.map(key => [key, cleanText(request.query["catalog_" + key], 56)]));
   const facetOptions = new Map();
-  if (shopperCategories.length) {
+  const filterOptions = { brands: new Set(), sizes: new Set(), claims: new Set() };
+  const brandWanted = cleanText(request.query.brand,100).toLowerCase();
+  const sizeWanted = cleanText(request.query.size,80).toLowerCase();
+  const claimWanted = cleanText(request.query.claim,40);
+  const productClaims = name => {
+    const value=String(name||"").toLowerCase().replace(/-/g," ");
+    return [["Gluten-free",/\bgluten free\b/],["Organic",/\borganic\b/],["Sugar-free",/\bsugar free\b/],["Lactose-free",/\blactose free\b/],["Vegan",/\bvegan\b/],["Plant-based",/\bplant based\b/],["Whole grain",/\bwhole grain\b/]].filter(([,pattern])=>pattern.test(value)).map(([label])=>label);
+  };
+  {
     const [productRows, reportRows] = await Promise.all([
-      all(`SELECT products.id, products.display_name, products.category, products.product_attributes_json FROM products WHERE ${productFilters.join(" AND ")}`, productParams),
-      all(`SELECT pr.id, pr.item_name, pr.category, products.display_name, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
+      all(`SELECT products.id, products.display_name, products.category, products.preferred_brand AS brand, products.default_size_text AS size_text, products.product_attributes_json FROM products WHERE ${productFilters.join(" AND ")}`, productParams),
+      all(`SELECT pr.id, pr.item_name, pr.category, products.display_name, COALESCE(NULLIF(products.preferred_brand,''),pr.brand) AS brand, COALESCE(NULLIF(pr.size_text,''),products.default_size_text) AS size_text, products.product_attributes_json FROM price_reports pr JOIN users ON users.id=pr.user_id JOIN stores ON stores.id=pr.store_id LEFT JOIN products ON products.id=pr.product_id WHERE ${filters.join(" AND ")}`, params)
     ]);
     const collect = rows => rows.filter(row => {
       const facets = publicCatalogFacets(row, row.display_name || row.item_name);
       if (facets?.type || facets?.animal) facetOptions.set(JSON.stringify(facets), facets);
-      return facetKeys.every(key => !wanted[key] || facets?.[key] === wanted[key]);
+      if(!facetKeys.every(key => !wanted[key] || facets?.[key] === wanted[key])) return false;
+      const brand=cleanText(row.brand,100),size=cleanText(row.size_text,80),claims=productClaims(row.display_name||row.item_name);
+      if(brand)filterOptions.brands.add(brand);
+      if(size)filterOptions.sizes.add(size);
+      for(const claim of claims)filterOptions.claims.add(claim);
+      return (!brandWanted||brand.toLowerCase()===brandWanted)&&(!sizeWanted||size.toLowerCase()===sizeWanted)&&(!claimWanted||claims.includes(claimWanted));
     }).map(row => row.id);
     const matchingProducts = collect(productRows);
     const matchingReports = collect(reportRows);
-    if (facetKeys.some(key => wanted[key])) {
+    if (facetKeys.some(key => wanted[key]) || brandWanted || sizeWanted || claimWanted) {
       productFilters.push("products.id IN (SELECT value FROM json_each(?))");
       productParams.push(JSON.stringify(matchingProducts));
       filters.push("pr.id IN (SELECT value FROM json_each(?))");
@@ -9480,6 +9493,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
     products: enrichedProducts.map(formatPublicProduct),
     reports: enrichedReports.map(formatPublicReport),
     catalog_facets: [...facetOptions.values()],
+    catalog_filter_options: Object.fromEntries(Object.entries(filterOptions).map(([key,values])=>[key,[...values].sort((a,b)=>a.localeCompare(b)).slice(0,300)])),
     search: { normalized_query: searchResolution.normalized, matched_alias: searchResolution.alias ? searchResolution.effective : "" }
   });
 }));
@@ -10092,7 +10106,8 @@ function formatQualityReview(row, currentUserId = null) {
     review_date: row.review_date,
     verified_purchase: Boolean(row.verified_purchase),
     helpful_count: Number(row.helpful_count || 0),
-    is_owner: Number(currentUserId) === Number(row.user_id),
+    is_owner: Boolean(currentUserId && row.user_id) && Number(currentUserId) === Number(row.user_id),
+    guest: Boolean(row.guest),
     status: row.status,
     created_at: row.created_at,
     disclaimer: "Quality comments are community observations and may vary by purchase."
@@ -10100,32 +10115,100 @@ function formatQualityReview(row, currentUserId = null) {
 }
 
 async function publicQualitySummary(productId, storeId = null, currentUserId = null) {
-  const params = [productId];
+  const params = storeId ? [productId, storeId] : [productId];
   const storeFilter = storeId ? "AND qr.store_id = ?" : "";
-  if (storeId) params.push(storeId);
-  const reviews = await all(`
-    SELECT qr.*, users.username, stores.name AS store_name,
+  const combined = `
+    SELECT qr.id, qr.product_id, qr.store_id, qr.user_id, qr.rating, qr.tags_json,
+      qr.comment, qr.purchase_date, qr.review_date, qr.verified_purchase, qr.status, qr.created_at,
+      users.username, stores.name AS store_name, 0 AS guest,
       (SELECT COUNT(*) FROM quality_review_helpful_votes votes WHERE votes.quality_review_id = qr.id) AS helpful_count
-    FROM quality_reviews qr
-    JOIN users ON users.id = qr.user_id
-    JOIN stores ON stores.id = qr.store_id
-    WHERE qr.product_id = ? ${storeFilter}
-      AND qr.status = 'visible'
-      AND COALESCE(users.account_status, 'active') NOT IN ('suspended', 'banned', 'deleted', 'deactivated')
-    ORDER BY qr.review_date DESC, qr.id DESC LIMIT 100
-  `, params);
-  const now = Date.now();
-  const recent = reviews.filter((row) => now - new Date(row.review_date).getTime() <= 30 * 86400000);
-  const average = (rows) => rows.length ? Number((rows.reduce((sum, row) => sum + Number(row.rating), 0) / rows.length).toFixed(1)) : null;
-  return {
-    recent_rating: average(recent),
-    recent_count: recent.length,
-    all_time_rating: average(reviews),
-    all_time_count: reviews.length,
-    reviews: reviews.map((row) => formatQualityReview(row, currentUserId)),
-    disclaimer: "Quality comments are community observations and may vary by purchase."
-  };
+    FROM quality_reviews qr JOIN users ON users.id=qr.user_id JOIN stores ON stores.id=qr.store_id
+    WHERE qr.product_id=? ${storeFilter} AND qr.status='visible'
+      AND COALESCE(users.account_status,'active') NOT IN ('suspended','banned','deleted','deactivated')
+    UNION ALL
+    SELECT -qr.id, qr.product_id, qr.store_id, NULL, qr.rating, qr.tags_json, qr.comment, NULL,
+      qr.review_date, 0, qr.status, qr.created_at, 'Community Shopper', stores.name, 1, 0
+    FROM guest_quality_reviews qr JOIN stores ON stores.id=qr.store_id
+    WHERE qr.product_id=? ${storeFilter} AND qr.status='visible'
+  `;
+  const [reviews, stats] = await Promise.all([
+    all(`SELECT * FROM (${combined}) ORDER BY review_date DESC, created_at DESC LIMIT 100`, [...params,...params]),
+    get(`SELECT COUNT(*) AS all_time_count, ROUND(AVG(rating),1) AS all_time_rating,
+      COUNT(CASE WHEN review_date>=date('now','-30 days') THEN 1 END) AS recent_count,
+      ROUND(AVG(CASE WHEN review_date>=date('now','-30 days') THEN rating END),1) AS recent_rating FROM (${combined})`, [...params,...params])
+  ]);
+  return { ...stats, reviews: reviews.map(row=>formatQualityReview(row,currentUserId)), disclaimer: "Quality comments are community observations and may vary by purchase." };
 }
+
+function guestReviewHash(kind, value) {
+  return crypto.createHmac("sha256",SESSION_SECRET).update(kind+":"+value).digest("hex");
+}
+function guestReviewIdentity(request) {
+  const browser = typeof request.body.browser_id === "string" ? request.body.browser_id : "";
+  if (!/^[a-zA-Z0-9_-]{24,80}$/.test(browser)) return null;
+  return { browser: guestReviewHash("guest-review-browser",browser), sender: guestReviewHash("guest-review-ip",request.ip || request.socket?.remoteAddress || "unknown") };
+}
+app.post("/api/guest-quality-reviews", asyncRoute(async (request,response)=>{
+  const identity=guestReviewIdentity(request);
+  const productId=Number(request.body.product_id), storeId=Number(request.body.store_id), rating=Number(request.body.rating);
+  if(!identity || request.body.website || !Number.isSafeInteger(productId) || !Number.isSafeInteger(storeId) || !Number.isInteger(rating) || rating<1 || rating>5 || request.body.confirm_purchase!==true) return response.status(400).json({error:"Choose a store, rating and confirm your purchase."});
+  if(typeof request.body.comment==="string" && request.body.comment.length>400) return response.status(400).json({error:"Keep comments to 400 characters."});
+  const valid=await get(`SELECT p.id FROM products p JOIN price_reports pr ON pr.product_id=p.id JOIN stores s ON s.id=pr.store_id WHERE p.id=? AND p.status='active' AND s.id=? AND s.active=1 AND pr.status='approved' LIMIT 1`,[productId,storeId]);
+  if(!valid) return response.status(404).json({error:"This product and store combination is unavailable."});
+  const now=new Date().toISOString(), day=new Date(Date.now()-86400000).toISOString(), week=new Date(Date.now()-7*86400000).toISOString();
+  const tags=[...new Set((Array.isArray(request.body.tags)?request.body.tags:[]).map(t=>cleanText(t,40).toLowerCase()).filter(t=>QUALITY_TAGS.has(t)))].slice(0,8);
+  const token=crypto.randomBytes(32).toString("hex");
+  const result=await run(`INSERT INTO guest_quality_reviews (product_id,store_id,rating,tags_json,comment,review_date,browser_hash,sender_hash,removal_hash,created_at,updated_at)
+    SELECT ?,?,?,?,?,?,?,?,?,?,?
+    WHERE (SELECT COUNT(*) FROM guest_quality_reviews WHERE browser_hash=? AND created_at>=?)<5
+      AND (SELECT COUNT(*) FROM guest_quality_reviews WHERE sender_hash=? AND created_at>=?)<15
+      AND (SELECT COUNT(*) FROM guest_quality_reviews WHERE created_at>=?)<300
+      AND NOT EXISTS(SELECT 1 FROM guest_quality_reviews WHERE product_id=? AND store_id=? AND browser_hash=? AND created_at>=?)`,
+    [productId,storeId,rating,JSON.stringify(tags),cleanText(request.body.comment,400),dateInputValue(now),identity.browser,identity.sender,guestReviewHash("guest-review-remove",token),now,now,identity.browser,day,identity.sender,day,day,productId,storeId,identity.browser,week]);
+  if(!result.changes) return response.status(429).json({error:"Review limit reached. You can rate the same product at a store once every seven days."});
+  response.setHeader("Cache-Control","no-store");
+  response.status(201).json({message:"Thank you. Your anonymous review is pending moderation.",id:-result.lastID,removal_token:token});
+}));
+app.post("/api/guest-quality-reviews/:id/remove", asyncRoute(async(request,response)=>{
+  const id=-Number(request.params.id), token=request.body.removal_token;
+  if(!Number.isSafeInteger(id)||id<1||typeof token!=="string"||! /^[a-f0-9]{64}$/.test(token)) return response.status(404).json({error:"Review or removal key not found."});
+  const result=await run("UPDATE guest_quality_reviews SET status='removed',updated_at=? WHERE id=? AND removal_hash=? AND status!='removed'",[new Date().toISOString(),id,guestReviewHash("guest-review-remove",token)]);
+  if(!result.changes) return response.status(404).json({error:"Review or removal key not found."});
+  response.json({message:"Review removed."});
+}));
+app.post("/api/guest-quality-reviews/:id/report", asyncRoute(async(request,response)=>{
+  const identity=guestReviewIdentity(request),id=Number(request.params.id),reason=cleanText(request.body.reason,40).toLowerCase();
+  if(!identity||!Number.isSafeInteger(id)||!id||!QUALITY_REPORT_REASONS.includes(reason)) return response.status(400).json({error:"Choose a valid report reason."});
+  const review=id<0?await get("SELECT id FROM guest_quality_reviews WHERE id=? AND status='visible'",[-id]):await get("SELECT id FROM quality_reviews WHERE id=? AND status='visible'",[id]);
+  if(!review) return response.status(404).json({error:"Review not found."});
+  const now=new Date().toISOString(),since=new Date(Date.now()-86400000).toISOString();
+  const result=await run(`INSERT OR IGNORE INTO guest_quality_reports(review_id,browser_hash,sender_hash,reason,created_at) SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM guest_quality_reports WHERE sender_hash=? AND created_at>=?)<20 AND (SELECT COUNT(*) FROM guest_quality_reports WHERE created_at>=?)<500`,[id,identity.browser,identity.sender,reason,now,identity.sender,since,since]);
+  if(!result.changes) return response.status(429).json({error:"This report was already sent or the report limit was reached."});
+  response.status(201).json({message:"Review reported for moderation."});
+}));
+app.get("/api/admin/guest-quality-reviews",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const pending=await all(`SELECT -q.id AS id,q.rating,q.tags_json,q.comment,q.review_date,q.status,p.display_name,s.name AS store_name
+    FROM guest_quality_reviews q JOIN products p ON p.id=q.product_id JOIN stores s ON s.id=q.store_id
+    WHERE q.status='pending' ORDER BY q.created_at LIMIT 100`);
+  const reports=await all(`SELECT r.review_id,COUNT(*) AS report_count,GROUP_CONCAT(DISTINCT r.reason) AS reasons,
+    CASE WHEN r.review_id<0 THEN g.comment ELSE q.comment END AS comment,
+    CASE WHEN r.review_id<0 THEN g.rating ELSE q.rating END AS rating,
+    p.display_name,s.name AS store_name FROM guest_quality_reports r
+    LEFT JOIN guest_quality_reviews g ON r.review_id=-g.id LEFT JOIN quality_reviews q ON r.review_id=q.id
+    JOIN products p ON p.id=COALESCE(g.product_id,q.product_id) JOIN stores s ON s.id=COALESCE(g.store_id,q.store_id)
+    WHERE r.status='open' AND COALESCE(g.status,q.status)='visible' GROUP BY r.review_id ORDER BY MIN(r.created_at) LIMIT 100`);
+  response.setHeader("Cache-Control","no-store");response.json({pending,reports});
+}));
+app.post("/api/admin/guest-quality-reviews/:id/moderate",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const id=Number(request.params.id),status=String(request.body.status||""),reason=cleanText(request.body.reason,300),now=new Date().toISOString();
+  if(!Number.isSafeInteger(id)||!id||!["visible","hidden","removed"].includes(status)) return response.status(400).json({error:"Invalid moderation decision."});
+  const table=id<0?"guest_quality_reviews":"quality_reviews";
+  const result=await run(`UPDATE ${table} SET status=?,moderation_note=?,moderated_by=?,moderated_at=?,updated_at=? WHERE id=? AND status!='removed'`,[status,reason,request.adminUser.id,now,now,Math.abs(id)]);
+  if(!result.changes) return response.status(404).json({error:"Review no longer available."});
+  await run("UPDATE guest_quality_reports SET status='resolved' WHERE review_id=?",[id]);
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"QUALITY_REVIEW_"+status.toUpperCase(),affectedType:id<0?"guest_quality_review":"quality_review",affectedId:Math.abs(id),metadata:{reason}});
+  response.json({message:status==="visible"?"Review approved.":"Review "+status+"."});
+}));
 
 app.get("/api/products/:id/quality", asyncRoute(async (request, response) => {
   const productId = Number.parseInt(request.params.id, 10);
@@ -18189,11 +18272,14 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
         fetchProductPage: (url) => safeRemoteFetch(url, { totalTimeoutMs: 8000 })
       });
     }
-    const products = await all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000");
-    const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000");
+    const products = await all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC");
+    const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC");
+    const classificationRules = await catalogClassificationRules();
+    const matchDuplicates = createDuplicateMatcher(products,priorImports);
     if (analysis.url_type === "category") {
       analysis.products = analysis.products.map((item) => {
-        const duplicateCandidates = findDuplicateCandidates(item.fields, products, priorImports, analysis.retailer.store_id);
+        item = {...item,fields:applyCatalogRules(item.fields,classificationRules)};
+        const duplicateCandidates = matchDuplicates(item.fields, analysis.retailer.store_id);
         return {
           ...item,
           location: analysis.adapter === "aldi" ? analysis.location : item.location,
@@ -18230,7 +18316,8 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
       return;
     }
     const extraction = analysis.extraction;
-    const duplicates = findDuplicateCandidates(extraction.fields, products, priorImports, extraction.retailer.store_id);
+    extraction.fields = applyCatalogRules(extraction.fields,classificationRules);
+    const duplicates = matchDuplicates(extraction.fields, extraction.retailer.store_id);
     extraction.readiness = productImportReadiness(extraction.fields, { storeId: extraction.retailer.store_id, retailerRecognized: extraction.retailer.recognized, hasDuplicates: duplicates.length > 0, locationConfirmable: Boolean(extraction.retailer.store_id) });
     response.json({
       message: "Product page analyzed. Review every field before saving.",
@@ -18268,9 +18355,10 @@ app.post("/api/admin/product-url-imports/enrich", requireAdminAccess, requireLog
     const merged = mergeCategoryProductDetails({ ...currentProduct, fields: { ...currentFields, product_url: sourceUrl } }, extraction.extraction);
     const storeId = Number.parseInt(request.body.store_id || merged.retailer?.store_id, 10);
     const [products, priorImports] = await Promise.all([
-      all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000"),
-      all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, imports.approved_product_id AS product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000")
+      all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC"),
+      all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, imports.approved_product_id AS product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC")
     ]);
+    merged.fields = applyCatalogRules(merged.fields,await catalogClassificationRules());
     merged.duplicate_candidates = findDuplicateCandidates(merged.fields, products, priorImports, storeId);
     merged.readiness = productImportReadiness(merged.fields, { storeId, retailerRecognized: true, hasDuplicates: merged.duplicate_candidates.length > 0, duplicateDecision: cleanText(request.body.duplicate_decision, 40), locationConfirmable: Number.isInteger(storeId) && storeId > 0 });
     response.json({ message: merged.readiness.ready ? "Details updated. This product is ready for review." : "Details updated, but required information is still missing.", product: merged });
@@ -18297,9 +18385,10 @@ app.post("/api/admin/product-url-imports/batch", requireAdminAccess, requireLogg
   if (!["confirmed_janesville", "likely_janesville", "unknown"].includes(locationConfidence)) { response.status(400).json({ error: "Price location confidence is not valid." }); return; }
   if (locationConfidence === "confirmed_janesville" && !store) { response.status(400).json({ error: "Select the exact Grocery Radar store before confirming a Janesville price location." }); return; }
 
-  const products = await all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000");
-  const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000");
+  const products = await all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC");
+  const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC");
   const now = new Date().toISOString();
+  const matchDuplicates = createDuplicateMatcher(products,priorImports);
   const created = [];
   const failures = [];
   for (const [itemIndex, input] of items.entries()) {
@@ -18339,7 +18428,7 @@ app.post("/api/admin/product-url-imports/batch", requireAdminAccess, requireLogg
       const methods = Array.isArray(input.extraction_methods) ? input.extraction_methods.map((entry) => cleanText(entry, 40)).filter(Boolean).slice(0, 10) : [];
       const warnings = Array.isArray(input.warnings) ? input.warnings.map((entry) => cleanText(entry, 300)).filter(Boolean).slice(0, 20) : [];
       const retailerDescription = normalizeRetailerText(input.retailer_description, 500);
-      const duplicates = findDuplicateCandidates({ name: draft.item_name, brand: draft.brand, raw_size_text: draft.size_text, gtin: input.gtin, sku: input.sku, product_url: itemSourceUrl }, products, priorImports, itemStore.id);
+      const duplicates = matchDuplicates({ name: draft.item_name, brand: draft.brand, raw_size_text: draft.size_text, gtin: input.gtin, sku: input.sku, product_url: itemSourceUrl }, itemStore.id);
       const duplicateWarning = duplicates.map((candidate) => `${candidate.type}: ${candidate.name || `import #${candidate.import_id}`}`).join("; ").slice(0, 500);
       const sourceDomain = sourceDomainFromUrl(itemSourceUrl);
       const batch = await run(`INSERT INTO price_import_batches (source_type, proof_type, photo_path, status, source_url, source_title, source_domain, source_checked_at, default_store_id, batch_title, observed_at, source_text, notes, created_by, location_verification_status, applicable_store_id, location_evidence_text, review_status, created_at, updated_at) VALUES ('website','no_photo','','ready_for_review',?,?,?,?,?,?,?,'','Category URL import. Human approval is required before publication.',?,?,?,?,'waiting',?,?)`, [itemSourceUrl, draft.item_name, sourceDomain, draft.source_checked_at || now, itemStore.id, `Category URL import: ${draft.item_name}`, now, request.adminUser.id, verifiedStoreSource ? "verified_exact_store" : "legacy_unknown", verifiedStoreSource ? itemStore.id : null, verifiedStoreSource ? `Walmart store page established store #${priceSourceStore.retailer_store_id}.` : cleanText(request.body.location_evidence_text, 500), now, now]);
@@ -18457,7 +18546,7 @@ app.post("/api/admin/product-url-imports/:id/approve", requireAdminAccess, requi
     await run(`UPDATE products SET product_attributes_json = json_set(
       CASE WHEN json_valid(product_attributes_json) THEN product_attributes_json ELSE '{}' END,
       '$.import_classification', json(?)), updated_by=?, updated_at=?
-      WHERE id=? AND status != 'merged' AND category=?`,
+      WHERE id=? AND status != 'merged' AND category=? AND (CASE WHEN json_valid(product_attributes_json) THEN COALESCE(json_extract(product_attributes_json,'$.import_classification.version'),0) ELSE 0 END)<3`,
     [imported.catalog_facets_json, request.adminUser.id, new Date().toISOString(), approval.product_id, reviewedCategory]);
   }
   const approvedAt = new Date().toISOString();
@@ -18544,8 +18633,8 @@ app.post("/api/admin/product-url-imports", requireAdminAccess, requireLoggedInAd
     return;
   }
   const sourceDomain = sourceDomainFromUrl(draft.source_url);
-  const products = await all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC LIMIT 1000");
-  const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC LIMIT 1000");
+  const products = await all("SELECT id, display_name, preferred_brand, brand_optional, default_size_text, upc FROM products WHERE status != 'merged' ORDER BY updated_at DESC");
+  const priorImports = await all("SELECT imports.id, imports.sku, imports.source_url, imports.approved_product_id, rows.store_id, rows.item_name, rows.size_text, rows.brand, imports.gtin FROM product_url_imports imports JOIN price_import_rows rows ON rows.id = imports.row_id ORDER BY imports.id DESC");
   const duplicateCandidates = findDuplicateCandidates({ name: draft.item_name, brand: draft.brand, raw_size_text: draft.size_text, gtin: request.body.gtin, sku: request.body.sku, product_url: draft.source_url }, products, priorImports, draft.store_id);
   const now = new Date().toISOString();
   const warnings = Array.isArray(request.body.warnings) ? request.body.warnings.map((entry) => cleanText(entry, 300)).filter(Boolean).slice(0, 20) : [];
@@ -18953,6 +19042,7 @@ app.post("/api/admin/products/:id/merge", requireAdminAccess, requireLoggedInAdm
     await run("UPDATE product_url_imports SET approved_product_id = ? WHERE approved_product_id = ?", [targetId, sourceId]);
     await run("UPDATE cart_items SET product_id = ? WHERE product_id = ?", [targetId, sourceId]);
     await run("UPDATE quality_reviews SET product_id = ? WHERE product_id = ?", [targetId, sourceId]);
+    await run("UPDATE guest_quality_reviews SET product_id = ? WHERE product_id = ?", [targetId, sourceId]);
     await run("UPDATE product_normalization_rules SET product_id = ?, updated_at = ? WHERE product_id = ?", [targetId, now, sourceId]);
     await run("UPDATE search_aliases SET product_id = ?, updated_at = ? WHERE product_id = ?", [targetId, now, sourceId]);
     await run("UPDATE product_barcodes SET product_id = ?, updated_at = ? WHERE product_id = ?", [targetId, now, sourceId]);
@@ -20019,6 +20109,79 @@ app.get("/api/categories", asyncRoute(async (request, response) => {
   response.json({ categories: roots, publication_requires_category: false });
 }));
 
+
+// Classification management never changes product IDs, prices, or retailer source evidence.
+function catalogRulePhrase(value) {
+  return cleanText(value,100).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
+}
+async function catalogClassificationRules() {
+  return all("SELECT id,department,phrase,animal,type,cut FROM catalog_classification_rules ORDER BY length(phrase) DESC,id DESC LIMIT 500");
+}
+function applyCatalogRules(fields,rules) {
+  const name=" "+catalogRulePhrase(fields.name)+" ";
+  const rule=rules.find(row=>row.department===fields.catalog_category && name.includes(" "+row.phrase+" "));
+  return rule ? {...fields,catalog_facets:{animal:rule.animal,type:rule.type,cut:rule.cut},classification_source:"manager_rule"} : fields;
+}
+app.get("/api/admin/catalog-intelligence",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const rows=await all("SELECT id,display_name,category,preferred_brand,default_size_text,product_attributes_json FROM products WHERE status='active' ORDER BY display_name,id");
+  const groups=new Map();
+  const department=cleanText(request.query.department,40);
+  const type=cleanText(request.query.type,56);
+  const cut=cleanText(request.query.cut,56);
+  const query=cleanText(request.query.q,100).toLowerCase();
+  const offset=Math.max(0,Math.min(100000,Number.parseInt(request.query.offset,10)||0));
+  const matches=[];
+  for(const row of rows){
+    const facets=publicCatalogFacets(row,row.display_name)||{};
+    const group={department:row.category||"other",animal:facets.animal||"",type:facets.type||"",cut:facets.cut||""};
+    const key=JSON.stringify(group);
+    if(!groups.has(key)) groups.set(key,{...group,count:0});
+    groups.get(key).count++;
+    if((!department||group.department===department)&&(!type||group.type===type)&&(!cut||group.cut===cut)&&(!query||[row.display_name,row.preferred_brand,row.default_size_text].join(" ").toLowerCase().includes(query))) matches.push({id:row.id,name:row.display_name,brand:row.preferred_brand,size:row.default_size_text,...group});
+  }
+  const rules=await catalogClassificationRules();
+  response.setHeader("Cache-Control","no-store");
+  response.json({groups:[...groups.values()],departments:[...new Set(rows.map(row=>row.category))].sort(),total:matches.length,products:matches.slice(offset,offset+100),rules});
+}));
+app.post("/api/admin/catalog-intelligence/classify",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const department=cleanText(request.body.department,40);
+  const facets=cleanCatalogFacets({animal:request.body.animal,type:request.body.type,cut:request.body.cut},department);
+  const ids=[...new Set((Array.isArray(request.body.ids)?request.body.ids:[]).map(Number).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!CATEGORIES.includes(department)||department==="other"||!facets?.type||!ids.length||ids.length>100) return response.status(400).json({error:"Choose up to 100 products in one department and enter a valid category."});
+  const selected=await all("SELECT id FROM products WHERE status='active' AND category=? AND id IN (SELECT value FROM json_each(?))",[department,JSON.stringify(ids)]);
+  if(selected.length!==ids.length) return response.status(409).json({error:"All selected products must still be active in the selected department."});
+  const now=new Date().toISOString();
+  const result=await run(`UPDATE products SET product_attributes_json=json_set(CASE WHEN json_valid(product_attributes_json) THEN product_attributes_json ELSE '{}' END,'$.import_classification',json(?)),updated_by=?,updated_at=? WHERE status='active' AND category=? AND id IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify({department,version:3,...facets}),request.adminUser.id,now,department,JSON.stringify(ids)]);
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_BULK_CLASSIFY",affectedType:"product",affectedId:ids[0],metadata:{ids,department,...facets}});
+  response.json({message:result.changes+" products classified.",count:result.changes});
+}));
+app.post("/api/admin/catalog-intelligence/rules",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const department=cleanText(request.body.department,40),phrase=catalogRulePhrase(request.body.phrase);
+  const facets=cleanCatalogFacets({animal:request.body.animal,type:request.body.type,cut:request.body.cut},department);
+  if(!CATEGORIES.includes(department)||department==="other"||phrase.length<3||!facets?.type) return response.status(400).json({error:"Enter a department, a specific product-name phrase, and a valid category."});
+  const existing=await get("SELECT id FROM catalog_classification_rules WHERE department=? AND phrase=?",[department,phrase]);
+  const count=await get("SELECT COUNT(*) AS count FROM catalog_classification_rules");
+  if(!existing&&count.count>=500) return response.status(409).json({error:"The 500-rule limit is reached. Remove obsolete rules first."});
+  const now=new Date().toISOString();
+  await run(`INSERT INTO catalog_classification_rules(department,phrase,animal,type,cut,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(department,phrase) DO UPDATE SET animal=excluded.animal,type=excluded.type,cut=excluded.cut,updated_at=excluded.updated_at`,[department,phrase,facets.animal,facets.type,facets.cut,request.adminUser.id,now,now]);
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_RULE_SAVE",affectedType:"catalog_rule",affectedId:existing?.id||null,metadata:{department,phrase,...facets}});
+  response.json({message:"Rule saved for future parser suggestions."});
+}));
+app.delete("/api/admin/catalog-intelligence/rules/:id",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const id=Number(request.params.id);
+  const result=await run("DELETE FROM catalog_classification_rules WHERE id=?",[id]);
+  if(!result.changes) return response.status(404).json({error:"Rule not found."});
+  await recordAdminAudit({adminUserId:request.adminUser.id,action:"CATALOG_RULE_DELETE",affectedType:"catalog_rule",affectedId:id,metadata:{}});
+  response.json({message:"Rule removed; existing reviewed classifications remain unchanged."});
+}));
+app.get("/api/admin/catalog-intelligence/price-maintenance",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  // Keep evidence and source links intact. Do not fetch or republish prices without verification.
+  const rows=await all(`SELECT pr.id,pr.product_id,pr.item_name,pr.price,pr.unit,pr.source_url,pr.source_date,pr.submitted_at,pr.valid_through_date,s.name AS store_name
+    FROM price_reports pr JOIN stores s ON s.id=pr.store_id JOIN products p ON p.id=pr.product_id WHERE pr.status='approved' AND p.status='active' AND s.active=1 AND NOT EXISTS(SELECT 1 FROM price_reports newer WHERE newer.product_id=pr.product_id AND newer.store_id=pr.store_id AND newer.status='approved' AND (COALESCE(newer.source_date,newer.submitted_at)>COALESCE(pr.source_date,pr.submitted_at) OR (COALESCE(newer.source_date,newer.submitted_at)=COALESCE(pr.source_date,pr.submitted_at) AND newer.id>pr.id)))
+    ORDER BY COALESCE(pr.source_date,pr.submitted_at) ASC LIMIT 150`);
+  response.json({rows:rows.map(row=>({...row,age_days:Math.max(0,Math.floor((Date.now()-Date.parse(row.source_date||row.submitted_at))/86400000))})),note:"Oldest latest observations first. Verify source location and price before updating."});
+}));
 
 async function catalogDuplicateCandidates() {
   return all("WITH identities AS (" +

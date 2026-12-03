@@ -565,6 +565,53 @@ async function initDb() {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )
   `);
+  // Guest reviews are intentionally separate from registered user accounts.
+  await run(`
+    CREATE TABLE IF NOT EXISTS guest_quality_reviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+      rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      comment TEXT NOT NULL DEFAULT '',
+      review_date TEXT NOT NULL,
+      browser_hash TEXT NOT NULL,
+      sender_hash TEXT NOT NULL,
+      removal_hash TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','visible','hidden','removed')),
+      moderation_note TEXT,
+      moderated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      moderated_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )
+  `);
+  await run("CREATE INDEX IF NOT EXISTS idx_guest_quality_product ON guest_quality_reviews(product_id, store_id, status, review_date)");
+  await run("CREATE INDEX IF NOT EXISTS idx_guest_quality_sender ON guest_quality_reviews(sender_hash, created_at)");
+  await run("CREATE INDEX IF NOT EXISTS idx_guest_quality_browser ON guest_quality_reviews(browser_hash, created_at)");
+  await run(`CREATE TABLE IF NOT EXISTS guest_quality_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id INTEGER NOT NULL,
+    browser_hash TEXT NOT NULL,
+    sender_hash TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL,
+    UNIQUE(review_id, browser_hash)
+  )`);
+  await run("CREATE INDEX IF NOT EXISTS idx_guest_quality_reports_sender ON guest_quality_reports(sender_hash,created_at)");
+  await run(`CREATE TABLE IF NOT EXISTS catalog_classification_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    department TEXT NOT NULL,
+    phrase TEXT NOT NULL,
+    animal TEXT NOT NULL DEFAULT '',
+    type TEXT NOT NULL,
+    cut TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(department,phrase)
+  )`);
   await run("CREATE INDEX IF NOT EXISTS idx_quality_reviews_product_store_date ON quality_reviews(product_id, store_id, review_date DESC)");
   await run("CREATE INDEX IF NOT EXISTS idx_price_provenance_report ON price_provenance_events(price_report_id, created_at)");
 
@@ -1844,6 +1891,16 @@ async function initDb() {
       now
     ]
   );
+
+  await run(`INSERT INTO homepage_patch_notes(version_label,title,summary,added_json,changed_json,fixed_json,known_issues_json,next_focus_json,release_date,status,published_at,created_at,updated_at)
+    SELECT ?,?,?,?,?,?,?,?,?,'published',?,?,? WHERE NOT EXISTS(SELECT 1 FROM homepage_patch_notes WHERE version_label=?)`,
+    ["December 3, 2026 Update","Find groceries more easily and share your experience",
+     "Grocery Radar now organizes local groceries by department, category and specific product type. You can also share a purchase-quality observation without creating an account.",
+     JSON.stringify(["Browse Frozen by pizza, burritos, meals and other categories; browse Pantry by pasta and individual shapes such as Angel Hair and Fettuccine. Individual store pages have the same filters.","Guest quality ratings: choose the store, rate your purchase and optionally describe its condition. Your review will be published as Community Shopper only after moderation."]),
+     JSON.stringify(["Existing products are classified as you browse; no re-upload is necessary. Unknown product types are flagged for staff review.","The team can correct classifications and add reusable product-name rules. Price maintenance remains based on verified retailer evidence."]),
+     JSON.stringify(["The Rate your purchase button now supports guests without requiring a shopper login.","Department filters search the catalog before display limits, rather than only the first few results."]),
+     JSON.stringify(["Guest reviews are not receipt-verified. Review removal keys are saved in your browser; clearing site data may remove your access.","Some unusual product names still need manual categorization. Product claims are not guarantees about allergens or nutrition."]),
+     JSON.stringify(["Expand retailer coverage and improve classification accuracy as more products are added."]),"2026-12-03",now,now,now,"December 3, 2026 Update"]);
 
   // Public, customer-facing release note. Insert once and preserve later admin edits.
   await run(

@@ -436,4 +436,28 @@ function findDuplicateCandidates(imported, products = [], priorImports = [], sto
   return [...unique.values()].slice(0, 10);
 }
 
-module.exports = { DOMAIN_RETAILERS, parsePrice, normalizeRetailerText, normalizePackage, packageFromProductTitle, normalizeProductUrl, normalizeImageUrl, suspiciousProductName, validateProductFields, detectRetailer, extractProduct, findDuplicateCandidates };
+// Index the entire catalog once per batch. Candidate verification still uses the
+// same strict identity checks; no fuzzy matches are automatically merged.
+function createDuplicateMatcher(products = [], priorImports = []) {
+  const byName = new Map(), byGtin = new Map(), byUrl = new Map(), bySkuStore = new Map(), byId = new Map();
+  function add(map,key,row) { if (!key) return; if (!map.has(key)) map.set(key,[]); map.get(key).push(row); }
+  for (const p of products) {
+    byId.set(Number(p.id),p);
+    add(byName,normalizeMatch(p.display_name || p.name),p);
+    add(byGtin,text(p.upc || p.gtin,40).replace(/\D/g,""),p);
+  }
+  for (const p of priorImports) {
+    add(byUrl,duplicateProductUrl(p.source_url),p);
+    const sku=normalizeMatch(p.sku);
+    if(sku && p.store_id != null) add(bySkuStore,String(p.store_id)+"|"+sku,p);
+  }
+  return (fields,storeId=null) => {
+    const name=normalizeMatch(fields.name),gtin=text(fields.gtin,40).replace(/\D/g,""),sku=normalizeMatch(fields.sku);
+    const url=duplicateProductUrl(fields.product_url || fields.source_url);
+    const priors=[...new Set([...(byUrl.get(url)||[]),...(sku && storeId!=null ? bySkuStore.get(String(storeId)+"|"+sku)||[] : [])])];
+    const matches=[...new Set([...(byName.get(name)||[]),...(byGtin.get(gtin)||[]),...priors.map(p=>byId.get(Number(p.product_id||p.approved_product_id))).filter(Boolean)])];
+    return findDuplicateCandidates(fields,matches,priors,storeId);
+  };
+}
+
+module.exports = { DOMAIN_RETAILERS, parsePrice, normalizeRetailerText, normalizePackage, packageFromProductTitle, normalizeProductUrl, normalizeImageUrl, suspiciousProductName, validateProductFields, detectRetailer, extractProduct, findDuplicateCandidates, createDuplicateMatcher };
