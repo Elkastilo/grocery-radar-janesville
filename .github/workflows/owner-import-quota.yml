@@ -1,0 +1,20 @@
+name: Owner import quota verification
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  owner-import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --check server.js
+      - run: node scripts/test-owner-import-quota.js
+      - run: npm ci
+      - run: node scripts/test-aldi-collection-coverage.js
+      - run: npm run test:product-importer
