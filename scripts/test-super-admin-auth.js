@@ -606,11 +606,13 @@ async function main() {
     assert.equal(repeatedDuplicateSave.response.status, 201);
     assert.equal(repeatedDuplicateSave.body.imports[0].import_id, duplicateImportId);
     assert.equal(repeatedDuplicateSave.body.imports[0].reused, true);
-    const blockedDuplicateApproval = await ownerClient.post(`/api/admin/product-url-imports/${duplicateImportId}/approve`, { confirm_location: true });
-    assert.equal(blockedDuplicateApproval.response.status, 409);
-    assert.equal(blockedDuplicateApproval.body.code, "DUPLICATE_DECISION_REQUIRED");
-    assert.ok(blockedDuplicateApproval.body.duplicate_candidates.some((candidate) => Number(candidate.product_id || candidate.id) === Number(ownerImportApproval.body.product_id)));
-    const explicitExistingApproval = await ownerClient.post(`/api/admin/product-url-imports/${duplicateImportId}/approve`, { confirm_location: true, duplicate_decision: "use_existing", existing_product_id: ownerImportApproval.body.product_id });
+    // Exact, unambiguous retailer identity updates the existing catalog item.
+    // Conflicting or ambiguous candidates still require staff selection.
+    const blockedSeparateApproval = await ownerClient.post(`/api/admin/product-url-imports/${duplicateImportId}/approve`, { confirm_location: true, duplicate_decision: "create_separate" });
+    assert.equal(blockedSeparateApproval.response.status, 409);
+    assert.equal(blockedSeparateApproval.body.code, "DUPLICATE_DECISION_REQUIRED");
+    assert.ok(blockedSeparateApproval.body.duplicate_candidates.some((candidate) => Number(candidate.product_id || candidate.id) === Number(ownerImportApproval.body.product_id)));
+    const explicitExistingApproval = await ownerClient.post(`/api/admin/product-url-imports/${duplicateImportId}/approve`, { confirm_location: true });
     assert.equal(explicitExistingApproval.response.status, 200, JSON.stringify(explicitExistingApproval.body));
     assert.equal(explicitExistingApproval.body.product_id, ownerImportApproval.body.product_id);
     assert.notEqual(explicitExistingApproval.body.image.status, "approved", "An unavailable image must not roll back the valid product/price approval.");

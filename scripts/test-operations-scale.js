@@ -188,7 +188,13 @@ async function main() {
     await close(schemaDb);
 
     const source = fs.readFileSync(path.join(ROOT, "client/src/App.jsx"), "utf8");
-    assert.match(source, /Price wrong\? Report price/); assert.match(source, /capture="environment"/); assert.match(source, /Not enough price history yet/);
+    assert.match(source, /Price wrong\? Report price/);
+    // Public receipt/proof entry was retired; the report-price action remains.
+    assert.doesNotMatch(source, /function SubmitScreen\(/, "Do not restore the retired public proof-entry screen.");
+    const chartSource = fs.readFileSync(path.join(ROOT, "client/src/PriceHistoryChart.jsx"), "utf8");
+    assert.match(chartSource, /Price history is growing/);
+    assert.match(chartSource, /A trend requires at least four observations across three dates/);
+    assert.match(chartSource, /No sample prices are used/);
     assert.match(source, /href="\/privacy"/); assert.match(source, /href="\/terms"/);
     const adminSource = fs.readFileSync(path.join(ROOT, "public/admin.js"), "utf8");
     assert.doesNotMatch(adminSource, /params\.set\(["']pin["']/i, "Admin secrets must not enter URL query strings.");

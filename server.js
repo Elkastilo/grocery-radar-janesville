@@ -9,6 +9,7 @@ const bcrypt = require("bcrypt");
 const session = require("express-session");
 const multer = require("multer");
 const { cleanCatalogFacets, suggestCatalogFacets } = require("./src/catalogFacets");
+const { catalogAudit } = require("./src/catalogAudit");
 const { CLAIMS, ALLERGENS, productIntelligence, verifyAttributePayload, comparableWeightPrice, applyCategoryAlias } = require("./src/productIntelligence");
 let categoryAliases = [];
 const { classifyMeat } = require("./src/meatClassification");
@@ -1350,20 +1351,48 @@ function publicFreshnessLabel(input = {}, now = new Date()) {
   return ageDays === null ? "Recently verified" : `${ageDays} days old`;
 }
 
-function publicPriceEligibilitySql(alias = "pr") {
+function productOfferIdentitySql(report, product) {
+  return `(NULLIF(${product}.default_unit, '') IS NULL OR (lower(trim(COALESCE(${report}.unit,''))) = lower(trim(${product}.default_unit)) OR lower(trim(COALESCE(${report}.comparison_unit,''))) = lower(trim(${product}.default_unit))))
+    AND (NULLIF(trim(${product}.default_size_text),'') IS NULL OR lower(trim(COALESCE(${report}.size_text,''))) = lower(trim(${product}.default_size_text)))`;
+}
+
+function publicPriceEligibilitySql(alias = "pr", includeSupersession = true) {
   const receiptDays = PRICE_FRESHNESS_DAYS.receipt_photo.aging;
   const shelfDays = PRICE_FRESHNESS_DAYS.shelf_tag_photo.aging;
   const adDays = PRICE_FRESHNESS_DAYS.weekly_ad.aging;
   const defaultDays = PRICE_FRESHNESS_DAYS.no_photo.aging;
   const janesvilleToday = localDateFor();
+  const time = a => `datetime(COALESCE(NULLIF(${a}.source_date,''),NULLIF(${a}.source_checked_at,''),NULLIF(${a}.reviewed_at,''),${a}.submitted_at))`;
+  // Newer evidence supersedes the same product, store, basis and offer terms.
+  // Different promotions remain separate; no historical records are deleted.
+  const supersession = includeSupersession ? `AND (${alias}.product_id IS NULL OR NOT EXISTS (
+    SELECT 1 FROM price_reports newer_offer WHERE newer_offer.product_id=${alias}.product_id
+      AND newer_offer.store_id=${alias}.store_id AND newer_offer.id != ${alias}.id
+      AND ${time("newer_offer")} > ${time(alias)}
+      AND lower(trim(COALESCE(NULLIF(newer_offer.comparison_unit,''),newer_offer.unit,'')))=lower(trim(COALESCE(NULLIF(${alias}.comparison_unit,''),${alias}.unit,'')))
+      AND lower(trim(COALESCE(newer_offer.size_text,'')))=lower(trim(COALESCE(${alias}.size_text,'')))
+      AND COALESCE(newer_offer.price_basis,'')=COALESCE(${alias}.price_basis,'')
+      AND COALESCE(newer_offer.price_type,'regular')=COALESCE(${alias}.price_type,'regular')
+      AND lower(trim(COALESCE(newer_offer.promotion_conditions,'')))=lower(trim(COALESCE(${alias}.promotion_conditions,'')))
+      AND COALESCE(newer_offer.multibuy_quantity,1)=COALESCE(${alias}.multibuy_quantity,1)
+      AND COALESCE(newer_offer.valid_from_date,'')=COALESCE(${alias}.valid_from_date,'')
+      AND COALESCE(newer_offer.valid_through_date,'')=COALESCE(${alias}.valid_through_date,'')
+      AND ${publicPriceEligibilitySql("newer_offer",false)}
+  ))` : "";
   return `
     ${alias}.status = 'approved'
+    AND ${alias}.price > 0
+    AND COALESCE(${alias}.dispute_count,0)=0
+    AND EXISTS (SELECT 1 FROM stores public_store WHERE public_store.id=${alias}.store_id AND public_store.active=1 AND lower(trim(public_store.city))='janesville' AND lower(trim(public_store.state)) IN ('wi','wisconsin'))
+    AND EXISTS (SELECT 1 FROM users public_user WHERE public_user.id=${alias}.user_id AND COALESCE(public_user.account_status,'active') NOT IN ('suspended','banned','deleted','deactivated'))
+    AND (${alias}.product_id IS NULL OR EXISTS (SELECT 1 FROM products public_product WHERE public_product.id=${alias}.product_id AND public_product.status='active' AND ${productOfferIdentitySql(alias,"public_product")}))
     AND (${alias}.valid_from_date IS NULL OR ${alias}.valid_from_date = '' OR date(${alias}.valid_from_date) <= date('${janesvilleToday}'))
     AND (${alias}.valid_through_date IS NULL OR ${alias}.valid_through_date = '' OR date(${alias}.valid_through_date) >= date('${janesvilleToday}'))
     AND (${alias}.expires_at IS NULL OR ${alias}.expires_at = '' OR COALESCE(${alias}.price_type, 'regular') != 'regular' OR datetime(${alias}.expires_at) >= datetime('now'))
     AND ((COALESCE(${alias}.proof_type, '') != 'store_page' AND NULLIF(${alias}.source_url, '') IS NULL) OR COALESCE(${alias}.location_verification_status, '') IN ('verified_exact_store','verified_market'))
     AND (COALESCE(${alias}.price_type, 'regular') NOT IN ('one_day_sale','digital_coupon','paper_coupon') OR (NULLIF(${alias}.valid_from_date, '') IS NOT NULL AND NULLIF(${alias}.valid_through_date, '') IS NOT NULL))
     AND datetime(COALESCE(NULLIF(${alias}.source_date, ''), NULLIF(${alias}.source_checked_at, ''), NULLIF(${alias}.reviewed_at, ''), ${alias}.submitted_at)) >= datetime('now', CASE ${alias}.proof_type WHEN 'receipt_photo' THEN '-${receiptDays} days' WHEN 'shelf_tag_photo' THEN '-${shelfDays} days' WHEN 'weekly_ad' THEN '-${adDays} days' ELSE '-${defaultDays} days' END)
+    ${supersession}
   `;
 }
 
@@ -1983,9 +2012,7 @@ function formatPublicProduct(row) {
 }
 
 function productSelectColumns(alias = "products", sort = "") {
-  const eligible = `${publicPriceEligibilitySql("price_reports")}
-    AND (NULLIF(${alias}.default_unit, '') IS NULL OR lower(price_reports.unit) = lower(${alias}.default_unit))
-    AND (lower(price_reports.unit) NOT IN ('each', 'package') OR NULLIF(${alias}.default_size_text, '') IS NULL OR NULLIF(price_reports.size_text, '') IS NULL OR lower(price_reports.size_text) = lower(${alias}.default_size_text))`;
+  const eligible = `${publicPriceEligibilitySql("price_reports")} AND ${productOfferIdentitySql("price_reports",alias)}`;
   const activeUser = "COALESCE(users.account_status, 'active') NOT IN ('suspended', 'banned', 'deleted', 'deactivated')";
   const order = sort === "lowest_price" ? "price_reports.price ASC, price_reports.submitted_at DESC, price_reports.id DESC" : `COALESCE(price_reports.comparison_price, price_reports.unit_price, price_reports.price) ASC, price_reports.submitted_at DESC, price_reports.id DESC`;
   const bestReportColumn = (column) => `(
@@ -9828,7 +9855,7 @@ app.get("/api/product-images/:id/file", asyncRoute(async (request, response) => 
 async function priceHistoryForProduct(product) {
   if (!product?.id) return { sufficient_history: false, observation_count: 0, minimum_observations: DEAL_HISTORY_MIN_OBSERVATIONS, message: "Not enough price history yet" };
   const since = new Date(Date.now() - DEAL_HISTORY_WINDOW_DAYS * 86400000).toISOString();
-  const rows = await all(`SELECT pr.*, stores.name AS store_name FROM price_reports pr JOIN stores ON stores.id=pr.store_id JOIN users ON users.id=pr.user_id WHERE pr.product_id = ? AND pr.status IN ('approved','expired') AND stores.active=1 AND COALESCE(users.account_status,'active') NOT IN ('suspended','banned','deleted','deactivated') AND COALESCE(pr.dispute_count,0)=0 AND datetime(COALESCE(NULLIF(pr.source_date,''), NULLIF(pr.reviewed_at,''), pr.submitted_at)) >= datetime(?) ORDER BY datetime(COALESCE(NULLIF(pr.source_date,''), NULLIF(pr.reviewed_at,''), pr.submitted_at)) ASC`, [product.id, since]);
+  const rows = await all(`SELECT pr.*, stores.name AS store_name FROM price_reports pr JOIN stores ON stores.id=pr.store_id JOIN users ON users.id=pr.user_id WHERE pr.product_id = ? AND pr.status IN ('approved','expired') AND stores.active=1 AND lower(trim(stores.city))='janesville' AND lower(trim(stores.state)) IN ('wi','wisconsin') AND ((COALESCE(pr.proof_type,'')!='store_page' AND NULLIF(pr.source_url,'') IS NULL) OR pr.location_verification_status IN ('verified_exact_store','verified_market')) AND COALESCE(users.account_status,'active') NOT IN ('suspended','banned','deleted','deactivated') AND COALESCE(pr.dispute_count,0)=0 AND datetime(COALESCE(NULLIF(pr.source_date,''), NULLIF(pr.reviewed_at,''), pr.submitted_at)) >= datetime(?) ORDER BY datetime(COALESCE(NULLIF(pr.source_date,''), NULLIF(pr.reviewed_at,''), pr.submitted_at)) ASC`, [product.id, since]);
   const targetSize = String(product.default_size_text || "").trim().toLowerCase();
   const basis = row => String(row.comparison_unit || row.unit || "").toLowerCase();
   const distinctUnits = [...new Set(rows.map(basis).filter(Boolean))];
@@ -9839,7 +9866,7 @@ async function priceHistoryForProduct(product) {
     if (["each","package"].includes(unit) && (!targetSize || !size || size!==targetSize)) return false;
     // Conditional offers must never be confused with ordinary prices.
     if (!["regular","sale","weekly_ad","markdown"].includes(normalizePriceType(row.price_type)) || (row.promotion_conditions && String(row.promotion_conditions).trim())) return false;
-    const value=Number(row.comparison_price ?? row.price);
+    const value=Number(row.comparison_price ?? row.unit_price ?? row.price);
     return Number.isFinite(value) && value>0;
   };
   const comparable = rows.filter(isComparable);
@@ -9847,25 +9874,35 @@ async function priceHistoryForProduct(product) {
   const seen = new Set();
   for (const row of comparable) {
     const observedDate = dateInputValue(row.source_date || row.reviewed_at || row.submitted_at);
-    const value = Number(row.comparison_price ?? row.price);
+    const value = Number(row.comparison_price ?? row.unit_price ?? row.price);
     const key = `${observedDate}:${row.store_id}:${value}`;
     if (!observedDate || seen.has(key)) continue;
     seen.add(key);
     observations.push({ date: observedDate, price: value, store_id: row.store_id, store_name: row.store_name, price_type: normalizePriceType(row.price_type), conditions: row.promotion_conditions || row.display_offer_text || "" });
   }
-  const distinctDates = new Set(observations.map((item) => item.date)).size;
+  const grouped=new Map();
+  for(const observation of observations){
+    if(!grouped.has(observation.date)) grouped.set(observation.date,[]);
+    grouped.get(observation.date).push(observation.price);
+  }
+  const dailyPoints=[...grouped.entries()].map(([date,prices])=>{
+    prices.sort((a,b)=>a-b);
+    const middle=Math.floor(prices.length/2);
+    return {date,price:prices.length%2?prices[middle]:(prices[middle-1]+prices[middle])/2,count:prices.length,low:prices[0],high:prices.at(-1)};
+  }).sort((a,b)=>a.date.localeCompare(b.date));
+  const distinctDates = dailyPoints.length;
   if (observations.length < DEAL_HISTORY_MIN_OBSERVATIONS || distinctDates < 3) return { sufficient_history: false, observation_count: observations.length, distinct_date_count: distinctDates, minimum_observations: DEAL_HISTORY_MIN_OBSERVATIONS, window_days: DEAL_HISTORY_WINDOW_DAYS, message: "Not enough price history yet" };
   const values = observations.map((item) => item.price).sort((a, b) => a - b);
   const middle = Math.floor(values.length / 2);
   const typical = values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
   const currentRows = await all(`SELECT pr.* FROM price_reports pr JOIN stores ON stores.id=pr.store_id JOIN users ON users.id=pr.user_id WHERE pr.product_id=? AND ${publicPriceEligibilitySql("pr")} AND stores.active=1 AND COALESCE(users.account_status,'active') NOT IN ('suspended','banned','deleted','deactivated') AND COALESCE(pr.dispute_count,0)=0`,[product.id]);
-  const currentValues=currentRows.filter(isComparable).map(row=>Number(row.comparison_price??row.price));
+  const currentValues=currentRows.filter(isComparable).map(row=>Number(row.comparison_price??row.unit_price??row.price));
   const currentValue=currentValues.length?Math.min(...currentValues):null;
   const differencePercent = currentValue == null || !typical ? null : Number((((currentValue - typical) / typical) * 100).toFixed(1));
   let label = currentValue==null ? "No current comparable price" : "Near recent typical price";
   if (differencePercent != null && differencePercent <= -5) label = currentValue <= values[0] ? "Lowest recently observed" : "Below recent typical price";
   else if (differencePercent != null && differencePercent >= 5) label = "Above recent typical price";
-  return { sufficient_history: true, observation_count: observations.length, distinct_date_count: distinctDates, window_days: DEAL_HISTORY_WINDOW_DAYS, recent_typical_price: Number(typical.toFixed(2)), current_price: currentValue, difference_percent: differencePercent, recent_low: values[0], recent_high: values.at(-1), label, observations: observations.slice(-24), comparability: { unit: targetUnit || "report unit", size_text: targetSize || "compatible report size" } };
+  return { sufficient_history: true, observation_count: observations.length, distinct_date_count: distinctDates, window_days: DEAL_HISTORY_WINDOW_DAYS, recent_typical_price: Number(typical.toFixed(2)), current_price: currentValue, difference_percent: differencePercent, recent_low: values[0], recent_high: values.at(-1), label, daily_points: dailyPoints, observations: observations.slice(-200), observation_list_truncated: observations.length>200, comparability: { unit: targetUnit || "report unit", size_text: targetSize || "compatible report size" } };
 }
 
 function arenaDateWindow(value = "week") {
@@ -9903,8 +9940,7 @@ async function arenaCurrentRows(options = {}) {
     "lower(trim(stores.state)) IN ('wi','wisconsin')",
     publicPriceEligibilitySql("pr"),
     "COALESCE(users.account_status, 'active') NOT IN ('suspended','banned','deleted','deactivated')",
-    "(NULLIF(products.default_unit, '') IS NULL OR lower(COALESCE(NULLIF(pr.comparison_unit,''),pr.unit)) = lower(products.default_unit))",
-    "(NULLIF(products.default_size_text,'') IS NULL OR (NULLIF(pr.size_text,'') IS NOT NULL AND lower(trim(pr.size_text)) = lower(trim(products.default_size_text))))"
+    productOfferIdentitySql("pr","products")
   ];
   const params = [];
   if (options.productId) { filters.push("pr.product_id = ?"); params.push(Number(options.productId)); }
@@ -10028,7 +10064,7 @@ app.get("/api/savings/categories/:category/basket", asyncRoute(async (request, r
   const category = cleanText(request.params.category, 40).toLowerCase(); const mode = request.query.mode === "unconditional" ? "unconditional" : "all";
   const stores = await activeJanesvilleArenaStores(); const rows = await arenaCurrentRows({ category });
   const storeSets = new Map(); for (const row of rows) { if (!storeSets.has(row.product_id)) storeSets.set(row.product_id, new Set()); storeSets.get(row.product_id).add(Number(row.store_id)); }
-  const items = [...storeSets.entries()].filter(([, storeIds]) => storeIds.size >= 2).slice(0, 50).map(([productId]) => ({ product_id: Number(productId), quantity: 1 }));
+  const items = [...storeSets.entries()].filter(([, storeIds]) => storeIds.size >= 2).map(([productId]) => ({ product_id: Number(productId), quantity: 1 }));
   if (!items.length) { response.json({ category, mode, product_count: 0, store_coverage: [], comparable_subset: { product_count: 0, stores: [] }, message: "Limited comparison data for this category." }); return; }
   const result = optimizeBasket(items, rows, stores, 1, mode); const storeMap = new Map(stores.map((store) => [Number(store.id), store.name]));
   response.json({ category, mode, product_count: items.length, store_coverage: result.store_coverage.map((plan) => ({ ...plan, store_name: storeMap.get(Number(plan.store_ids[0])) || "Store" })), comparable_subset: result.comparable_subset, methodology: "Every eligible comparable product in the category dataset is included; partial totals disclose matched counts." });
@@ -10036,9 +10072,10 @@ app.get("/api/savings/categories/:category/basket", asyncRoute(async (request, r
 
 app.post("/api/savings/basket", asyncRoute(async (request, response) => {
   const incoming = Array.isArray(request.body.items) ? request.body.items : [];
-  const items = incoming.map((item) => ({ product_id: Number(item.product_id), quantity: Math.max(1, Number(item.quantity || 1)), item_name: cleanText(item.item_name, 160) })).filter((item) => Number.isInteger(item.product_id) && item.product_id > 0).slice(0, 100);
+  if(incoming.length>100 || incoming.some(item=>!item || !Number.isSafeInteger(Number(item.product_id)) || Number(item.product_id)<=0 || !Number.isSafeInteger(Number(item.quantity ?? 1)) || Number(item.quantity ?? 1)<1 || Number(item.quantity ?? 1)>1000)){response.status(400).json({error:"Use 1–100 catalog products with whole-number quantities between 1 and 1000."});return;}
+  const items = incoming.map(item=>({product_id:Number(item.product_id),quantity:Number(item.quantity ?? 1),item_name:cleanText(item.item_name,160)}));
   if (!items.length) { response.status(400).json({ error: "Add at least one catalog product to compare." }); return; }
-  const mode = request.body.mode === "unconditional" ? "unconditional" : "all"; const stores = await activeJanesvilleArenaStores(); const rows = await arenaCurrentRows({ productIds: items.map((item) => item.product_id) });
+  const mode = request.body.mode === "all" ? "all" : "unconditional"; const stores = await activeJanesvilleArenaStores(); const rows = await arenaCurrentRows({ productIds: items.map((item) => item.product_id) });
   const result = optimizeBasket(items, rows, stores, request.body.max_stores || "any", mode);
   const storeMap = new Map(stores.map((store) => [Number(store.id), store.name]));
   const decorate = (plan) => plan ? { ...plan, stores: plan.store_ids.map((id) => ({ id, name: storeMap.get(Number(id)) || "Store" })) } : null;
@@ -10080,8 +10117,7 @@ app.get("/api/products/:id", asyncRoute(async (request, response) => {
       ${reportSelectWithProduct()}
       WHERE pr.product_id = ?
         AND ${publicPriceEligibilitySql("pr")}
-        AND (NULLIF(products.default_unit, '') IS NULL OR lower(COALESCE(NULLIF(pr.comparison_unit, ''), pr.unit)) = lower(products.default_unit))
-        AND (NULLIF(products.default_size_text, '') IS NULL OR NULLIF(pr.size_text, '') IS NULL OR lower(trim(pr.size_text)) = lower(trim(products.default_size_text)))
+        AND ${productOfferIdentitySql("pr","products")}
         AND COALESCE(users.account_status, 'active') NOT IN ('suspended', 'banned', 'deleted', 'deactivated')
       ORDER BY
         stores.name ASC,
@@ -19953,6 +19989,11 @@ async function sinceLastDashboardVisit(userId) {
   await run("INSERT INTO admin_dashboard_visits (admin_user_id, last_seen_at, previous_seen_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(admin_user_id) DO UPDATE SET previous_seen_at = admin_dashboard_visits.last_seen_at, last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at", [userId, now, since, now]);
   return { since, ...Object.fromEntries(Object.entries(counts || {}).map(([key, value]) => [key, Number(value || 0)])) };
 }
+
+app.get("/api/admin/operations/catalog-audit", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), asyncRoute(async (request,response)=>{
+  response.setHeader("Cache-Control","no-store");
+  response.json(await catalogAudit({get,all,eligibleSql:publicPriceEligibilitySql,identitySql:productOfferIdentitySql,today:localDateFor()}));
+}));
 
 app.get("/api/admin/operations/command-center", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), asyncRoute(async (request, response) => {
   const [attention, coverage, since, searchDemand] = await Promise.all([attentionCenterSummary(), catalogCoverageSummary(), sinceLastDashboardVisit(request.adminUser.id), all("SELECT normalized_query, display_query, total_searches, zero_result_searches, weak_result_searches, last_result_count, last_searched_at FROM search_demand ORDER BY zero_result_searches DESC, total_searches DESC, last_searched_at DESC LIMIT 50")]);
