@@ -9,6 +9,8 @@ const bcrypt = require("bcrypt");
 const session = require("express-session");
 const multer = require("multer");
 const { cleanCatalogFacets, suggestCatalogFacets } = require("./src/catalogFacets");
+const { CLAIMS, ALLERGENS, productIntelligence, verifyAttributePayload, canonicalUnitPrice, applyCategoryAlias } = require("./src/productIntelligence");
+let categoryAliases = [];
 const { classifyMeat } = require("./src/meatClassification");
 const { inferIntakeCategory } = require("./src/groceryCategory");
 const { securityHeaders } = require("./src/securityHeaders");
@@ -544,8 +546,8 @@ function publicCatalogFacets(row, name) {
   const saved = parseMetadataJson(row.product_attributes_json).import_classification;
   const existing = saved?.department === row.category ? cleanCatalogFacets(saved, row.category) : null;
   // New reviewed classifications are authoritative; legacy retailer labels are upgraded on read.
-  if (Number(saved?.version) >= 2 && existing) return existing;
-  return suggestCatalogFacets({ name }, row.category) || existing;
+  const facets = Number(saved?.version) >= 2 && existing ? existing : suggestCatalogFacets({ name }, row.category) || existing;
+  return applyCategoryAlias(facets,row.category,categoryAliases) || facets;
 }
 
 function pendingCatalogFacets(input, department) {
@@ -553,7 +555,7 @@ function pendingCatalogFacets(input, department) {
     animal: input.catalog_animal, type: input.catalog_type, cut: input.catalog_cut
   }, department);
   const inferred = suggestCatalogFacets({ name: input.name || input.item_name }, department);
-  const facets = supplied || inferred;
+  const facets = applyCategoryAlias(supplied || inferred,department,categoryAliases) || supplied || inferred;
   return facets ? JSON.stringify({ department, version: 2, ...facets }) : null;
 }
 
@@ -580,6 +582,7 @@ function formatReport(row) {
     username: row.username,
     category: row.category,
     catalog_facets: publicCatalogFacets(row, row.product_display_name || row.item_name),
+    intelligence: productIntelligence({...row,display_name:row.product_display_name || row.item_name},publicCatalogFacets(row,row.product_display_name || row.item_name)),
     meat_classification: row.category === "meat" ? publicCatalogFacets(row, row.product_display_name || row.item_name) : null,
     price: Number(row.price),
     price_label: row.display_offer_text || `$${Number(row.price).toFixed(2)}`,
@@ -1882,6 +1885,7 @@ function formatProduct(row) {
     description: row.description || "",
     generic_product_type: row.generic_product_type || "",
     product_attributes: parseMetadataJson(row.product_attributes_json),
+    intelligence: productIntelligence(row,publicCatalogFacets(row,row.display_name)),
     common_aliases: row.common_aliases || "",
     aliases: String(row.common_aliases || "")
       .split(",")
@@ -20114,16 +20118,21 @@ app.get("/api/categories", asyncRoute(async (request, response) => {
 function catalogRulePhrase(value) {
   return cleanText(value,100).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 }
+async function loadCatalogCategoryAliases(){
+  categoryAliases=await all("SELECT id,department,animal,from_type,from_cut,to_type,to_cut FROM catalog_category_aliases ORDER BY CASE WHEN from_cut='' THEN 1 ELSE 0 END,id DESC");
+}
 async function catalogClassificationRules() {
   return all("SELECT id,department,phrase,animal,type,cut FROM catalog_classification_rules ORDER BY length(phrase) DESC,id DESC LIMIT 500");
 }
 function applyCatalogRules(fields,rules) {
   const name=" "+catalogRulePhrase(fields.name)+" ";
   const rule=rules.find(row=>row.department===fields.catalog_category && name.includes(" "+row.phrase+" "));
-  return rule ? {...fields,catalog_facets:{animal:rule.animal,type:rule.type,cut:rule.cut},classification_source:"manager_rule"} : fields;
+  const result = rule ? {...fields,catalog_facets:{animal:rule.animal,type:rule.type,cut:rule.cut},classification_source:"manager_rule"} : fields;
+  const facets=applyCategoryAlias(result.catalog_facets,result.catalog_category,categoryAliases)||result.catalog_facets;
+  return {...result,catalog_facets:facets,intelligence:productIntelligence({...result,category:result.catalog_category},facets)};
 }
 app.get("/api/admin/catalog-intelligence",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
-  const rows=await all("SELECT id,display_name,category,preferred_brand,default_size_text,product_attributes_json FROM products WHERE status='active' ORDER BY display_name,id");
+  const rows=await all("SELECT id,display_name,category,preferred_brand,default_size_text,default_storage_condition,upc,variant,product_attributes_json FROM products WHERE status='active' ORDER BY display_name,id");
   const groups=new Map();
   const department=cleanText(request.query.department,40);
   const type=cleanText(request.query.type,56);
@@ -20137,11 +20146,11 @@ app.get("/api/admin/catalog-intelligence",requireAdminAccess,requireLoggedInAdmi
     const key=JSON.stringify(group);
     if(!groups.has(key)) groups.set(key,{...group,count:0});
     groups.get(key).count++;
-    if((!department||group.department===department)&&(!type||group.type===type)&&(!cut||group.cut===cut)&&(!query||[row.display_name,row.preferred_brand,row.default_size_text].join(" ").toLowerCase().includes(query))) matches.push({id:row.id,name:row.display_name,brand:row.preferred_brand,size:row.default_size_text,...group});
+    if((!department||group.department===department)&&(!type||group.type===type)&&(!cut||group.cut===cut)&&(!query||[row.display_name,row.preferred_brand,row.default_size_text].join(" ").toLowerCase().includes(query))) matches.push({id:row.id,name:row.display_name,brand:row.preferred_brand,size:row.default_size_text,...group,intelligence:productIntelligence(row,facets)});
   }
   const rules=await catalogClassificationRules();
   response.setHeader("Cache-Control","no-store");
-  response.json({groups:[...groups.values()],departments:[...new Set(rows.map(row=>row.category))].sort(),total:matches.length,products:matches.slice(offset,offset+100),rules});
+  response.json({groups:[...groups.values()],departments:[...new Set([...CATEGORIES,...rows.map(row=>row.category)])].sort(),total:matches.length,products:matches.slice(offset,offset+100),rules,aliases:categoryAliases,attribute_options:{claims:CLAIMS.map(([label])=>label),allergens:ALLERGENS}});
 }));
 app.post("/api/admin/catalog-intelligence/classify",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
   const department=cleanText(request.body.department,40);
@@ -20453,6 +20462,7 @@ Promise.resolve()
   .then(initDb)
   .then(() => cleanupOrphanedProductImportImages())
   .then(loadSourceFreshnessSettings)
+  .then(loadCatalogCategoryAliases)
   .then(ensureBootstrapSuperAdmin)
   .then(auditExistingUsernames)
   .then(resumeAiProofJobs)
