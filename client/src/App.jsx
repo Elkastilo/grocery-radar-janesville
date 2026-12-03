@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import PriceHistoryChart from './PriceHistoryChart'
 import {
   AlertTriangle,
   BadgeCheck,
@@ -452,11 +453,11 @@ function ProductCard({ product, bestReport, onOpen, onAddToCart }) {
   const description = safeProduct.description || safeProduct.product_description || bestReport?.description || ''
 
   return (
-    <article className="surface-card product-card grocery-product-card relative p-4 text-left sm:p-5">
+    <article className="surface-card product-card grocery-product-card gr-market-card relative p-4 text-left">
       <button type="button" className={`product-favorite absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full ${favorite ? 'bg-rose-50 text-rose-600' : 'bg-white/90 text-slate-400'}`} aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favorite} onClick={() => setFavorite((value) => !value)}><Heart className="h-5 w-5" fill={favorite ? 'currentColor' : 'none'} /></button>
       <button type="button" onClick={() => onOpen(safeProduct.id)} className="w-full rounded-xl text-left focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-200">
-        <div className="flex items-start gap-4">
-          <ProductImage item={safeProduct} label={card.displayName} size="lg" />
+        <div className="gr-market-identity">
+          <ProductImage item={safeProduct} label={card.displayName} size="tile" className="gr-market-image" />
           <div className="min-w-0 flex-1">
             <p className="text-lg font-extrabold leading-snug text-slate-950 sm:text-xl">{displayText(card.displayName)}</p>
             {brand ? <p className="mt-1 text-sm font-semibold text-emerald-700">{displayText(brand)}</p> : null}
@@ -774,7 +775,7 @@ function HomeScreen(props) {
 
 function StoresScreen({ stores, openStore }) {
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 pt-5 sm:px-6">
+    <div className="gr-wide gr-stores">
       <p className="text-sm font-black uppercase tracking-wide text-emerald-700">Janesville</p>
       <h1 className="mt-2 text-4xl font-black text-slate-950">Stores</h1>
       <p className="mt-2 text-lg font-bold text-slate-600">Local stores currently tracked by Grocery Radar.</p>
@@ -809,6 +810,7 @@ function SearchScreen({
   reload,
 }) {
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [listView, setListView] = useState(false)
   const meatDepartment = activeCategory === 'meat'
   const hasDepartmentFilters = Boolean(activeCategory && activeCategory !== 'other')
   const catalogLevels = meatDepartment ? [['animal', 'Animal'], ['type', 'Product type'], ['cut', 'Exact cut']] : [['type', 'Category'], ['cut', 'Product type']]
@@ -833,22 +835,14 @@ function SearchScreen({
   const productSectionTitle = activeFilter === 'cheapest' ? 'Lowest approved prices' : 'Approved product matches'
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 pt-8 sm:px-6 sm:pt-10">
-      <ScreenTitle
-        eyebrow="Products · Janesville, WI"
-        title={categories.find(category => category.value === activeCategory)?.label || "Find local grocery prices"}
-        subtitle={meatDepartment ? "Browse Janesville prices by animal, product type, and cut." : activeCategory === 'pantry' ? "Browse shelf-stable groceries, snacks, and sweets. Choose Snacks & Sweets to narrow your results." : "Browse current Grocery Radar prices from stores around Janesville."}
-      />
-      <div className="mb-5 flex items-center justify-between gap-3"><h2 className="text-2xl font-extrabold tracking-tight text-slate-950">{activeCategory ? 'Browse department' : 'All Products'}</h2><span className="hidden items-center gap-2 text-sm font-semibold text-slate-500 sm:flex"><SlidersHorizontal className="h-4 w-4" /> Curated from Grocery Radar data</span></div>
-      <section className="browse-search-panel -mx-4 border-y px-4 py-3 sm:mx-0 sm:rounded-2xl sm:border sm:p-4">
-      <SearchBox value={searchTerm} onChange={setSearchTerm} compact />
-      <button type="button" className="btn-secondary mt-3 min-h-11 sm:hidden"
-        aria-expanded={filtersOpen} aria-controls="product-browse-filters"
-        onClick={() => setFiltersOpen((open) => !open)}>
-        <SlidersHorizontal className="h-4 w-4" />
-        {filtersOpen ? 'Hide filters' : 'Show filters'}
-      </button>
-      <div id="product-browse-filters" className={filtersOpen ? 'block' : 'hidden sm:block'}>
+    <div className="gr-wide gr-browse">
+      <section className="gr-hero"><div className="gr-hero-copy"><span className="gr-eyebrow"><MapPin size={16}/> Janesville, Wisconsin</span><h1 data-route-heading tabIndex="-1">{activeCategory ? categories.find(c=>c.value===activeCategory)?.label : 'Find the best grocery prices near you.'}</h1><p>Compare real local prices, discover savings and shop smarter.</p><SearchBox value={searchTerm} onChange={setSearchTerm} compact /></div><div className="gr-hero-art" aria-hidden="true"><img src="/winter/produce.webp" alt=""/><img src="/winter/bakery.webp" alt=""/><img src="/winter/pantry.webp" alt=""/></div></section>
+      <div className="gr-category-rail" role="group" aria-label="Grocery departments"><button type="button" aria-pressed={!activeCategory} onClick={()=>setActiveCategory('')}><ShoppingCart size={26}/><span>All products</span></button>{categories.map(category=><button key={category.value} type="button" aria-pressed={activeCategory===category.value} onClick={()=>setActiveCategory(activeCategory===category.value?'':category.value)}>{departmentArt[category.value]?<img src={'/winter/'+departmentArt[category.value]} loading="lazy" alt=""/>:<PackageCheck size={26}/>}<span>{category.label}</span></button>)}</div>
+      <div className="gr-browse-layout">
+      <aside className="gr-filter-panel">
+      <button type="button" className="gr-mobile-filter btn-secondary" aria-expanded={filtersOpen} aria-controls="product-browse-filters" onClick={()=>setFiltersOpen(open=>!open)}><SlidersHorizontal size={18}/>{filtersOpen?'Hide filters':'Show filters'}</button>
+      <div className="gr-filter-heading"><SlidersHorizontal size={20}/><h2>Filters</h2></div>
+      <div id="product-browse-filters" className={filtersOpen ? "gr-filter-content is-open" : "gr-filter-content"}>
       <div className="scrollbar-none -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="group" aria-label="Search result filters">
         {filters.map((filter) => (
           <button
@@ -866,23 +860,6 @@ function SearchScreen({
             }`}
           >
             {filter}
-          </button>
-        ))}
-      </div>
-      <div className="scrollbar-none -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="group" aria-label="Product categories">
-        {categories.map((category) => (
-          <button
-            key={category.value}
-            type="button"
-            onClick={() => setActiveCategory(activeCategory === category.value ? '' : category.value)}
-            aria-pressed={activeCategory === category.value}
-            className={`filter-chip shrink-0 rounded-full px-4 py-2.5 text-sm font-black shadow-sm ring-1 ${
-              activeCategory === category.value
-                ? 'bg-emerald-100 text-emerald-900 ring-emerald-200'
-                : 'bg-white text-slate-700 ring-slate-100'
-            }`}
-          >
-            {category.label}
           </button>
         ))}
       </div>
@@ -908,7 +885,7 @@ function SearchScreen({
           </div>
         })}
       </div> : null}
-      <div className={filtersOpen ? 'block' : 'hidden sm:block'}>
+      <div className={filtersOpen ? 'gr-filter-content is-open' : 'gr-filter-content'}>
       <div className="mt-3 grid gap-2 sm:grid-cols-4">
         <label className="filter-select-label">Category<select value={activeCategory} onChange={(event) => setActiveCategory(event.target.value)} className="filter-select"><option value="">All categories</option>{categories.map((category) => <option key={category.value} value={category.value}>{category.label}</option>)}</select></label>
         <label className="filter-select-label">Store<select value={activeStoreId} onChange={(event) => setActiveStoreId(event.target.value)} className="filter-select"><option value="">All stores</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select></label>
@@ -926,8 +903,9 @@ function SearchScreen({
       <p className="mt-2 text-xs text-slate-600">Name-based claims are not verified. Staff-checked claims and declared allergens require exact-package label evidence. Unknown allergens are not treated as absent; always check the package. Unit-price filters compare compatible weight units only.</p>
       <button type="button" className="mt-2 text-sm font-bold text-emerald-800 underline" onClick={()=>{setShopperFilters({brand:'',size:'',claim:'',verified_claim:'',allergen:'',unit:'',max_unit_price:'',freshness:''});setCatalogFilters({animal:'',type:'',cut:''});setActiveStoreId('');setPriceMode('')}}>Clear filters</button>
       </div>
-      </section>
-
+      </aside>
+      <div className="gr-results">
+      <div className="gr-result-toolbar"><div><h2>{activeCategory ? categories.find(c=>c.value===activeCategory)?.label : "All products"}</h2><p>Real, source-backed grocery prices</p></div><div className="gr-view-toggle"><button type="button" aria-pressed={!listView} onClick={()=>setListView(false)}>Grid</button><button type="button" aria-pressed={listView} onClick={()=>setListView(true)}>List</button></div></div>
       <div className="mt-5">
         {loading ? <LoadingCard label="Searching approved Grocery Radar prices..." /> : null}
         {error ? <ApiError message={error} onRetry={reload} /> : null}
@@ -948,7 +926,7 @@ function SearchScreen({
       {products.length ? (
         <section className="mt-5">
           <SectionHeader title={productSectionTitle} />
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className={listView?"gr-product-grid is-list":"gr-product-grid"}>
             {products.map((product) => (
               <ProductCard
                 key={product.id}
@@ -965,13 +943,14 @@ function SearchScreen({
       {reports.length ? (
         <section className="mt-7">
           <SectionHeader title={activeFilter === 'deals' ? 'Approved deals' : 'Additional verified prices'} />
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className={listView?"gr-product-grid is-list":"gr-product-grid"}>
             {reports.map((report) => (
               <ReportCard key={report.id} report={report} onOpenProduct={openProduct} onAddToCart={addToCart} />
             ))}
           </div>
         </section>
       ) : null}
+      </div></div>
     </div>
   )
 }
@@ -989,8 +968,6 @@ function ProductDetailScreen({ detail, loading, error, openScreen, onBack, addTo
       return reportSortPrice(aBest) - reportSortPrice(bBest)
     })
   const priceHistory = detail?.price_history || { sufficient_history: false, observations: [] }
-  const chartReports = priceHistory.sufficient_history ? (priceHistory.observations || []).slice(0, 12) : []
-  const maxPrice = Math.max(...chartReports.map((report) => Number(report.price) || 0), 1)
   const brand = productBrand(product, cheapest)
   const identity=product?.intelligence
   const nutritionRows = product ? [
@@ -1009,14 +986,14 @@ function ProductDetailScreen({ detail, loading, error, openScreen, onBack, addTo
   ].filter(([, value]) => Boolean(value)) : []
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 pt-5 sm:px-6">
+    <div className="gr-wide gr-product-detail">
       <button
         type="button"
         onClick={onBack}
         className="mb-4 inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 font-bold text-slate-700 shadow-sm ring-1 ring-slate-100"
       >
         <ChevronLeft className="h-5 w-5" />
-        Back
+        Products / {titleCase(product?.category || "")} / Details
       </button>
 
       {loading ? <LoadingCard label="Loading product details..." /> : null}
@@ -1025,24 +1002,27 @@ function ProductDetailScreen({ detail, loading, error, openScreen, onBack, addTo
 
       {product ? (
         <>
-          <section className="rounded-2xl bg-white p-5 shadow-soft ring-1 ring-slate-100">
-            <div className="flex items-start gap-4">
-              <ProductImage item={product} label={product.display_name} size="lg" />
-              <div className="min-w-0 flex-1">
+          <section className="gr-detail-hero">
+            <div className="gr-detail-identity">
+              <ProductImage item={product} label={product.display_name} size="tile" className="gr-detail-image" />
+              <div className="min-w-0 flex-1 gr-detail-title">
                 <p className="text-sm font-black uppercase text-emerald-700">{titleCase(product.category)}</p>
                 <h1 className="mt-2 text-3xl font-black text-slate-950">{displayText(product.display_name)}</h1>
                 {brand ? <p className="mt-1 text-base font-black text-emerald-700">{displayText(brand)}</p> : null}
                 <p className="mt-1 text-lg font-semibold text-slate-500">
                   {product.default_size_text || 'Size varies by report'}
                 </p>
+                <div className="gr-identity-tags">{[identity?.category,identity?.product_type,identity?.barcode?'UPC '+identity.barcode:''].filter(Boolean).map(value=><span key={value}>{value}</span>)}</div>
+                {product.description || product.product_description ? <p className="mt-4 text-slate-600">{displayText(product.description||product.product_description)}</p>:null}
+                <div className="mt-4 flex flex-wrap gap-2"><button className="btn-primary" type="button" onClick={()=>addToCart(product)}><ShoppingCart size={18}/> Add to My List</button>{cheapest?.source_url?<a className="btn-secondary" href={cheapest.source_url} target="_blank" rel="noopener noreferrer">View source <ExternalLink size={16}/></a>:null}</div>
               </div>
             </div>
 
             {cheapest ? (
-              <div className="mt-5 rounded-2xl bg-emerald-700 p-5 text-white">
+              <div className="gr-best-price rounded-2xl bg-emerald-700 p-5 text-white">
                 <div className="flex items-center justify-between gap-4">
                   <div>
-                    <p className="text-sm font-bold text-emerald-100">Cheapest approved price</p>
+                    <p className="text-sm font-bold text-emerald-100">Lowest eligible price shown</p>
                     <p className="mt-1 text-5xl font-black">{cheapest.primary_price_label || cheapest.price_label || money(cheapest.price)}</p>
                     <p className="mt-2 text-lg font-bold">{cheapest.store_name}</p>
                     <p className="mt-1 font-bold text-emerald-100">{cheapest.freshness_label || 'Recently verified'}</p>
@@ -1066,18 +1046,23 @@ function ProductDetailScreen({ detail, loading, error, openScreen, onBack, addTo
               </div>
             )}
 
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <ActionButton label="Add to My List" icon={ShoppingCart} onClick={() => addToCart(product)} />
-              <ActionButton label="See Deals" icon={Tag} onClick={() => openScreen('deals')} />
-              <ActionButton label="Search More" icon={Search} onClick={() => openScreen('search')} />
-            </div>
+          </section>
+          <div className="gr-detail-dashboard">
 
-            <div className="mt-5 rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-100">
-              <p className="font-black text-slate-950">Product details</p>
+
+          <section className="gr-detail-panel gr-compare-panel">
+            <SectionHeader title="Price comparison" />
+            <p className="mb-4 font-bold text-slate-500">{detail?.store_comparison?.comparable_store_count || 0} stores compared. Missing prices are not treated as more expensive.</p>
+            {detail?.store_comparison?.stores?.length ? <div className="space-y-3">{detail.store_comparison.stores.map((row) => <article key={row.store_id} className="rounded-2xl bg-slate-50 p-4"><div className="flex items-center justify-between gap-4"><div className="flex min-w-0 items-center gap-3"><StoreLogo store={{ name: row.store_name }} /><div><h3 className="font-black">{row.store_name}</h3><p className="text-sm font-bold text-slate-500">{row.freshness_label || timeAgo(row.observed_at)}</p><StoreProductLocation report={row} /></div></div><div className="text-right"><p className="text-2xl font-black">{row.price_label || money(row.price)}</p><p className={`text-sm font-black ${row.is_cheapest ? 'text-emerald-700' : 'text-slate-500'}`}>{row.is_cheapest ? 'CHEAPEST VERIFIED' : `+${money(row.difference_from_cheapest)}`}</p></div></div><PromotionDetails report={row} /><SourceTrust report={row} /></article>)}</div> : <EmptyState title="No comparison yet" body="Current comparable prices from active Janesville stores will appear here." icon={Store} />}
+            {detail?.store_comparison?.unavailable_stores?.length ? <details className="mt-4 rounded-xl bg-slate-50 p-3"><summary className="cursor-pointer font-black">Stores with no current verified price ({detail.store_comparison.unavailable_stores.length})</summary><ul className="mt-2 space-y-1">{detail.store_comparison.unavailable_stores.map((store) => <li key={store.id} className="font-bold text-slate-600">{store.name} — {store.status}</li>)}</ul></details> : null}
+          </section>
+<section className="gr-detail-panel gr-history-panel"><PriceHistoryChart key={product.id} history={priceHistory}/></section>
+            <div className="gr-detail-panel gr-details-panel">
+              <p className="gr-detail-panel-title">Product details</p>
               {nutritionRows.length ? (
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                <div className="gr-spec-list">
                   {nutritionRows.map(([label, value]) => (
-                    <div key={label} className="rounded-xl bg-white p-3">
+                    <div key={label} className="gr-spec-row">
                       <p className="text-xs font-black uppercase text-slate-400">{label}</p>
                       <p className="mt-1 font-bold text-slate-700">{value}</p>
                     </div>
@@ -1096,14 +1081,9 @@ function ProductDetailScreen({ detail, loading, error, openScreen, onBack, addTo
                 </a>
               ) : null}
             </div>
-          </section>
 
-          <section className="mt-5 rounded-2xl bg-white p-5 shadow-soft ring-1 ring-slate-100">
-            <SectionHeader title="Compare stores" />
-            <p className="mb-4 font-bold text-slate-500">{detail?.store_comparison?.comparable_store_count || 0} stores compared. Missing prices are not treated as more expensive.</p>
-            {detail?.store_comparison?.stores?.length ? <div className="space-y-3">{detail.store_comparison.stores.map((row) => <article key={row.store_id} className="rounded-2xl bg-slate-50 p-4"><div className="flex items-center justify-between gap-4"><div className="flex min-w-0 items-center gap-3"><StoreLogo store={{ name: row.store_name }} /><div><h3 className="font-black">{row.store_name}</h3><p className="text-sm font-bold text-slate-500">{row.freshness_label || timeAgo(row.observed_at)}</p><StoreProductLocation report={row} /></div></div><div className="text-right"><p className="text-2xl font-black">{row.price_label || money(row.price)}</p><p className={`text-sm font-black ${row.is_cheapest ? 'text-emerald-700' : 'text-slate-500'}`}>{row.is_cheapest ? 'CHEAPEST VERIFIED' : `+${money(row.difference_from_cheapest)}`}</p></div></div><PromotionDetails report={row} /><SourceTrust report={row} /></article>)}</div> : <EmptyState title="No comparison yet" body="Current comparable prices from active Janesville stores will appear here." icon={Store} />}
-            {detail?.store_comparison?.unavailable_stores?.length ? <details className="mt-4 rounded-xl bg-slate-50 p-3"><summary className="cursor-pointer font-black">Stores with no current verified price ({detail.store_comparison.unavailable_stores.length})</summary><ul className="mt-2 space-y-1">{detail.store_comparison.unavailable_stores.map((store) => <li key={store.id} className="font-bold text-slate-600">{store.name} — {store.status}</li>)}</ul></details> : null}
-          </section>
+</div>
+
 
           <section className="mt-5 rounded-2xl bg-white p-5 shadow-soft ring-1 ring-slate-100">
             <SectionHeader title="Cheaper similar options" />
@@ -1111,35 +1091,7 @@ function ProductDetailScreen({ detail, loading, error, openScreen, onBack, addTo
             {detail?.substitutes?.length ? <div className="grid gap-3 sm:grid-cols-2">{detail.substitutes.map((item) => <article key={item.id} className="rounded-2xl bg-emerald-50 p-4 ring-1 ring-emerald-100"><span className="rounded-full bg-white px-2.5 py-1 text-xs font-black uppercase text-emerald-800">{item.substitution_type === 'alternative' ? 'Alternative' : 'Very similar'}</span><h3 className="mt-3 text-xl font-black">{item.product_name}</h3><p className="font-bold text-slate-500">{item.size_text || 'Package size shown on product'}</p>{item.cheapest ? <><p className="mt-3 text-3xl font-black text-emerald-800">{item.cheapest.price_label || money(item.cheapest.price)}</p><p className="font-bold">{item.cheapest.store_name}</p></> : null}{item.potential_savings ? <p className="mt-2 font-black">Potential savings: {money(item.potential_savings)}</p> : null}<p className="mt-2 text-sm font-bold text-slate-600">Why suggested: {(item.reasons || []).join(' · ') || 'Same confirmed product family and comparable use.'}</p><button type="button" onClick={() => openScreen('product', { productId: item.product_id })} className="mt-4 min-h-11 w-full rounded-xl bg-white font-black ring-1 ring-emerald-200">View alternative</button></article>)}</div> : <EmptyState title="No confirmed substitutes yet" body="Grocery Radar will not guess substitute relationships from text alone." icon={PackageCheck} />}
           </section>
 
-          <section className="mt-5 rounded-2xl bg-white p-5 shadow-soft ring-1 ring-slate-100">
-            <SectionHeader title="Price history" />
-            {priceHistory.sufficient_history && chartReports.length ? (
-              <>
-                <div className="mb-4 grid gap-3 sm:grid-cols-4">
-                  <SummaryCard icon={CircleDollarSign} label="Current" value={money(priceHistory.current_price)} note={priceHistory.label || 'Recent comparison'} />
-                  <SummaryCard icon={Clock3} label="Recent typical" value={money(priceHistory.recent_typical_price)} note={`${priceHistory.observation_count} comparable observations`} />
-                  <SummaryCard icon={ChevronLeft} label="Recent low" value={money(priceHistory.recent_low)} note={`${priceHistory.distinct_date_count} different dates`} />
-                  <SummaryCard icon={ChevronLeft} label="Recent high" value={money(priceHistory.recent_high)} note="Comparable size and unit only" />
-                </div>
-                <div className="flex h-28 items-end gap-2 rounded-2xl bg-emerald-50 p-4">
-                  {chartReports.map((report) => (
-                    <div key={report.id} className="flex flex-1 flex-col items-center gap-2">
-                      <div
-                        className="w-full rounded-t-xl bg-emerald-600"
-                        style={{ height: `${Math.max(18, (Number(report.price) / maxPrice) * 100)}%` }}
-                      />
-                      <span className="text-xs font-bold text-slate-500">{money(report.price)}</span>
-                    </div>
-                  ))}
-                </div>
-                <p className="mt-3 text-sm font-bold text-slate-500">
-                  Based on approved comparable prices within the recent analysis window. Promotion conditions remain attached to their observations.
-                </p>
-              </>
-            ) : (
-              <EmptyState title="Not enough price history yet" body="At least four comparable observations across multiple dates are required before Grocery Radar makes a factual price comparison." icon={Clock3} />
-            )}
-          </section>
+
 
           <QualitySection product={product} storeGroups={storeGroups} quality={detail?.quality} me={me} reload={reload} />
         </>
@@ -1258,8 +1210,9 @@ function DealsScreen({ arena, loading, error, openProduct, reload, onControlsCha
   const leaderboard = arena?.leaderboard || {}
   const drops = arena?.price_drops || []
   const routeTitle = { home: 'Savings across every store', drops: 'Price Drops', showdown: 'Janesville Store Showdown', categories: "Who's cheaper by category?" }[section] || 'Savings across every store'
-  return <div className="mx-auto w-full max-w-6xl px-4 pt-5 sm:px-6">
+  return <div className="gr-wide gr-savings">
     <ScreenTitle eyebrow="Janesville price arena" title={routeTitle} subtitle="All active Janesville stores compete when Grocery Radar has current, comparable, verified prices." />
+    <div className="gr-savings-stats">{[["Comparable groceries",arena?.leaderboard?.comparable_product_count],["Verified price drops",arena?.price_drops?.length],["Eligible stores",arena?.eligible_stores?.length]].map(([label,value])=><div key={label}><span>{label}</span><strong>{loading?"…":value??"—"}</strong></div>)}</div>
     {section === 'home' ? <><section className="seasonal-savings-intro mb-5 flex items-center gap-4 rounded-3xl p-5 sm:p-6"><span className="season-icon flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"><Snowflake className="h-6 w-6" aria-hidden="true" /></span><div><p className="text-xs font-extrabold uppercase tracking-[0.12em] text-amber-900">Plan smarter. Spend less.</p><h2 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-950">Fresh savings for the season</h2><p className="mt-1 font-medium text-slate-600">Explore only current, verified Grocery Radar price comparisons.</p></div></section><section className="grid gap-4 sm:grid-cols-3" aria-label="Savings destinations">{[['drops','Price Drops','See verified prices that decreased around Janesville.'],['showdown','Store Showdown','Compare which stores had the lowest verified prices.'],['categories','By Category','Compare current store leaders across grocery categories.']].map(([id,title,body]) => <a key={id} href={publicPathFor('deals', { savingsSection: id })} onClick={(event) => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); onSectionChange(id) }} className="seasonal-destination min-h-40 rounded-2xl p-5 text-left shadow-soft focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300"><p className="text-2xl font-extrabold">{title}</p><p className="mt-2 font-medium text-slate-600">{body}</p><span className="mt-4 block font-extrabold text-emerald-700">Open page →</span></a>)}</section></> : null}
     {section !== 'home' ? <>
     <section className="mb-5 grid gap-3 rounded-2xl bg-white p-4 shadow-soft ring-1 ring-slate-100 sm:grid-cols-2 lg:grid-cols-5">
@@ -2476,7 +2429,7 @@ function SnowyAssistant({ open, setOpen, me, onToast }) {
 function DataBanner({ openScreen, openUpdates, showAccount, unreadNotifications = 0, hasUnreadRelease = false, active = '', listCount = 0 }) {
   return (
     <header className="shopper-header sticky top-0 z-30 border-b backdrop-blur-xl">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
+      <div className="gr-header-inner mx-auto flex items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
         <button type="button" onClick={() => openScreen('home')} className="flex min-w-0 items-center gap-2.5 rounded-xl pr-2 text-left focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-200">
           <span className="brand-mark flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white"><Snowflake className="h-6 w-6" aria-hidden="true" /></span>
           <span className="min-w-0"><span className="block truncate text-sm font-extrabold tracking-tight text-slate-950 min-[380px]:text-base">Grocery Radar</span>
