@@ -52,6 +52,48 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(isAldiFrozenCollection("https://aldi.us.example.com/store/aldi/collections/rc-frozen-foods-all"),false);
  assert.equal(isAldiFrozenCollection("https://www.aldi.us/store/aldi/products/rc-frozen-foods-all"),false);
  assert.equal(isAldiFrozenCollection("https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all/"),true);
+ const snackUrl="https://www.aldi.us/store/aldi/collections/rc-all-snacks-candy";
+ const snackExamples=[
+ ["Park Street Deli Vanilla Protein Pudding Cup","dairy","Refrigerated Desserts","Protein Pudding"],
+ ["Park Street Deli Chocolate Protein Pudding","dairy","Refrigerated Desserts","Protein Pudding"],
+ ["Sophiepops & Gumdrops Blind Box","snacks","Candy & Chocolate","Gummies"],
+ ["Sophiepops & Gumdrops Magical Peelable Gummy Cubes Blind Box","snacks","Candy & Chocolate","Gummies"],
+ ["Mars Peanut M&M's","snacks","Candy & Chocolate","Chocolate"],
+ ["Werther's Original Hard Caramel","snacks","Candy & Chocolate","Hard Candy"],
+ ["Werther's Original Chewy Caramels","snacks","Candy & Chocolate","Caramels"],
+ ["Ferrero Ferrero Collection 12 pc","snacks","Candy & Chocolate","Chocolate Assortments"],
+ ["Mamba Berrytasty Fruit Chews - 18 Count","snacks","Candy & Chocolate","Chewy Candy"],
+ ["Mamba Fruit Chews","snacks","Candy & Chocolate","Chewy Candy"],
+ ["Chomps Original Beef Chomplings Mini Sticks - 6 Count","snacks","Jerky & Meat Snacks","Meat Sticks"],
+ ["The New Primal Chicken and Maple Snack Mates","snacks","Jerky & Meat Snacks","Meat Sticks"],
+ ["Frito Lay Party Size Classic Mix Variety Pack - 28 Bags","snacks","Chips","Variety Packs"],
+ ["Clancy's Snack Combo Pack","snacks","Chips","Variety Packs"],
+ ["Emporium Selection Horseradish & Cheddar Gourmet Spreadable Cheese","dairy","Cheese","Spreadable Cheese"],
+ ["Park Street Deli Cucumber Dill Tzatziki Dip","prepared food","Dips & Spreads","Tzatziki"],
+ ["Park Street Deli Street Corn Dip","prepared food","Dips & Spreads","Dip"],
+ ["Lunch Buddies Vanilla Pudding Cups - 4 Pack","snacks","Pudding & Desserts","Pudding Cups"],
+ ["Fit & Active Cheddar Cheese Rice Snacks","snacks","Rice Snacks",""],
+ ["Baker's Treat Blueberry Mini Muffins, 5 Packs","snacks","Snack Cakes & Pastries","Mini Muffins"],
+ ["Clancy's Roasted Garlic Bagel Chips","snacks","Chips","Bagel Chips"],
+ ["Doritos Nacho Cheese Tortilla Chips","snacks","Chips","Tortilla Chips"],
+ ["Nabisco Party Size Oreo Original Sandwich Cookies","snacks","Cookies",""],
+ ["Haribo Goldbears Gummi Candy","snacks","Candy & Chocolate",""],
+ ["Plain Roasted Peanuts","snacks","Nuts & Trail Mix",""]
+ ];
+ const snackListing=extractCategory("<title>Snacks & Candy</title>",snackUrl,[],50,{aldiCollection:reply(snackExamples.map(([name],i)=>({...item(500+i,name),department:"Snacks"})),false)});
+ assert.equal(snackListing.products.length,snackExamples.length);
+ for(const [i,[name,department,type,cut]] of snackExamples.entries()){
+   const fields=snackListing.products[i].fields;
+   assert.equal(fields.catalog_category,department,name);
+   assert.deepEqual(fields.catalog_facets,{animal:"",type,cut},name);
+ }
+ const {snackProductIdentity}=require("../src/groceryCategory");
+ assert.equal(snackProductIdentity({name:"M&M's Chocolate Cookies"}),null);
+ assert.equal(snackProductIdentity({name:"Frozen Chicken Sticks"}),null);
+ assert.equal(snackProductIdentity({name:"Roasted Peanuts"}),null);
+ assert.equal(snackProductIdentity({name:"Collectible Toy Blind Box"}),null);
+ assert.equal(snackProductIdentity({name:"Vanilla Protein Pudding Mix"}),null);
+ assert.equal(snackProductIdentity({name:"Peanut Butter Flavored Dog Treats"}),null);
  const frozenUrl="https://www.aldi.us/store/aldi/collections/rc-frozen-foods-all";
  const examples=[
  ["Appetitos Mozzarella Cheese Sticks","Dairy","Appetizers & Snacks","Mozzarella Sticks"],

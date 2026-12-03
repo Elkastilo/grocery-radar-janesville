@@ -1225,7 +1225,7 @@ async function loadCatalogIntelligence(){
       '<details class="admin-card compact-card"><summary>Saved rules ('+data.rules.length+')</summary>'+data.rules.map(row=>'<article class="inbox-card"><div class="inbox-card-main"><strong>'+escapeHtml(row.phrase)+'</strong><span>'+escapeHtml([row.department,row.animal,row.type,row.cut].filter(Boolean).join(" → "))+'</span></div><button type="button" class="danger-button" data-rule-delete="'+Number(row.id)+'">Remove rule</button></article>').join("")+'</details>';
     const auditPanel=document.createElement("section");
     auditPanel.className="admin-card compact-card";
-    auditPanel.innerHTML='<h4>Frozen catalog repair</h4><p class="field-help">Find incorrect published departments and types using saved ALDI collection evidence. Review before applying; prices and product IDs are preserved.</p><button type="button" class="secondary-button" data-audit-load>Scan existing catalog</button><div data-audit-output aria-live="polite"></div>';
+    auditPanel.innerHTML='<h4>Catalog classification repair</h4><p class="field-help">Find incorrect frozen and snack product departments and types using saved ALDI collection evidence. Review before applying; prices and product IDs are preserved.</p><button type="button" class="secondary-button" data-audit-load>Scan existing catalog</button><div data-audit-output aria-live="polite"></div>';
     output.prepend(auditPanel);
     auditPanel.querySelector("[data-audit-load]").onclick=async()=>{
       const button=auditPanel.querySelector("[data-audit-load]"),area=auditPanel.querySelector("[data-audit-output]");

@@ -12,7 +12,7 @@ const { cleanCatalogFacets, suggestCatalogFacets } = require("./src/catalogFacet
 const { CLAIMS, ALLERGENS, productIntelligence, verifyAttributePayload, comparableWeightPrice, applyCategoryAlias } = require("./src/productIntelligence");
 let categoryAliases = [];
 const { classifyMeat } = require("./src/meatClassification");
-const { inferIntakeCategory, isAldiFrozenCollection } = require("./src/groceryCategory");
+const { inferIntakeCategory, isAldiFrozenCollection, snackProductIdentity } = require("./src/groceryCategory");
 const { securityHeaders } = require("./src/securityHeaders");
 const { safeRemoteFetch, safeCategoryRemoteFetch, safeRemoteJsonFetch, CATEGORY_DEFAULTS, validateRemoteUrl, SafeFetchError } = require("./src/safeRemoteFetch");
 const { createProductImagePreviewHandler, storeSanitizedRemoteImage, RemoteImageError } = require("./src/remoteProductImage");
@@ -20216,19 +20216,27 @@ app.get("/api/admin/catalog-intelligence/frozen-audit",requireAdminAccess,requir
   const rows=await all("SELECT p.id,p.display_name,p.category,p.default_size_text,p.preferred_brand,p.default_storage_condition,p.product_attributes_json,i.fetched_url FROM products p JOIN product_url_imports i ON i.id=(SELECT MAX(j.id) FROM product_url_imports j WHERE j.approved_product_id=p.id AND j.approval_status='approved') WHERE p.status='active' ORDER BY p.display_name,p.id");
   const suggestions=[];
   for(const row of rows){
-    if(!/^https:\/\//i.test(row.fetched_url||"")||!isAldiFrozenCollection(row.fetched_url))continue;
+    let source;try{source=new URL(row.fetched_url);}catch{continue;}
+    if(source.protocol!=="https:"||!["aldi.us","www.aldi.us"].includes(source.hostname))continue;
+    const frozen=isAldiFrozenCollection(row.fetched_url);
+    const snacks=/^\/store\/aldi\/collections\/rc-(?:all-snacks-candy|snacks-candy(?:-all)?|more-snacks(?:-[a-z0-9]+)*)(?:-\d+)?\/?$/.test(source.pathname);
+    if(!frozen&&!snacks)continue;
     const saved=parseMetadataJson(row.product_attributes_json).import_classification;
     if(Number(saved?.version)>=3)continue;
     const previous=publicCatalogFacets(row,row.display_name)||{};
     const storage=productIntelligence(row,previous)?.storage;
-    if((storage?.source==="staff_verified_label"&&storage.value!=="Frozen")||/\b(?:refrigerated|shelf.stable|ambient|fresh|keep dry)\b/i.test(row.default_storage_condition||""))continue;
-    const inferred=suggestCatalogFacets({name:row.display_name},"frozen");
-    const next=applyCategoryAlias(inferred,"frozen",categoryAliases)||inferred;
-    if(!next?.type||(row.category==="frozen"&&previous.type===next.type&&(previous.cut||"")===(next.cut||"")))continue;
-    suggestions.push({id:row.id,name:row.display_name,brand:row.preferred_brand,size:row.default_size_text,from_department:row.category,from_type:previous.type||"",from_cut:previous.cut||"",department:"frozen",type:next.type,cut:next.cut||"",source_url:row.fetched_url});
+    const identity=snacks?snackProductIdentity({name:row.display_name}):null;
+    if(!frozen&&!identity)continue;
+    const department=frozen?"frozen":identity.department;
+    if(department==="frozen"&&((storage?.source==="staff_verified_label"&&storage.value!=="Frozen")||/\b(?:refrigerated|shelf.stable|ambient|fresh|keep dry)\b/i.test(row.default_storage_condition||"")))continue;
+    if(department!=="frozen"&&(storage?.source==="staff_verified_label"&&storage.value==="Frozen"||/\bfrozen\b/i.test(row.default_storage_condition||"")))continue;
+    const inferred=frozen?suggestCatalogFacets({name:row.display_name},department):identity.facets;
+    const next=applyCategoryAlias(inferred,department,categoryAliases)||inferred;
+    if(!next?.type||(row.category===department&&previous.type===next.type&&(previous.cut||"")===(next.cut||"")))continue;
+    suggestions.push({id:row.id,name:row.display_name,brand:row.preferred_brand,size:row.default_size_text,from_department:row.category,from_type:previous.type||"",from_cut:previous.cut||"",department,type:next.type,cut:next.cut||"",source_url:row.fetched_url});
   }
   response.setHeader("Cache-Control","no-store");
-  response.json({total:suggestions.length,suggestions:suggestions.slice(0,100),note:"Latest approved ALDI frozen collection only. Manager-reviewed classifications and conflicting storage evidence are excluded. Review each product before applying changes."});
+  response.json({total:suggestions.length,suggestions:suggestions.slice(0,100),note:"Latest approved ALDI frozen or snack collection; recognized product identities only. Manager-reviewed classifications and conflicting storage evidence are excluded. Review each product before applying changes."});
 }));
 app.post("/api/admin/catalog-intelligence/classification-preview",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
   const department=cleanText(request.body.department,40),items=request.body.items;

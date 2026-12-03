@@ -33,6 +33,36 @@ function isAldiFrozenCollection(value) {
   return /^rc-(?:frozen-foods(?:-all)?|more-frozen(?:-[a-z0-9]+)*|frozen-[a-z0-9-]+|mozzarella-sticks|corn-dogs|chicken-nuggets|chicken-strips|chicken-wings|onion-rings|pizza-bites|tater-tots)(?:-\d+)?$/.test(slug);
 }
 
+// Specific sold-product identities, not isolated ingredient words.
+// A mixed retail snack collection may contain refrigerated deli and dairy items.
+function snackProductIdentity(fields={}) {
+  const name=String(fields.name||"").normalize("NFKC").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
+  if (!name || /\b(?:flavou?red|flavou?ring|seasoning|baking mix|cake mix|syrup|extract|ice cream|frozen)\b/.test(name)) return null;
+  const result=(department,type,cut="")=>({department,facets:{animal:"",type,cut}});
+  // Exact product-family evidence: ALDI lists Sophiepops & Gumdrops Blind Box
+  // as peelable gummy cubes (retailer product 91036212), not a toy.
+  // Do not classify an arbitrary "blind box" as candy.
+  if(/\bsophiepops\s*(?:&|and)\s*gumdrops\b/.test(name)&&/\b(?:blind box|peelable gummy|peelable gummies|gummy cubes)\b/.test(name)) return result("snacks","Candy & Chocolate","Gummies");
+  // ALDI Park Street Deli protein pudding (89549398 / 89549202) is a
+  // refrigerated dessert. Ordinary shelf-stable pudding cups stay separate.
+  if(/\bpark street deli\b/.test(name)&&/\bprotein pudding\b/.test(name)) return result("dairy","Refrigerated Desserts","Protein Pudding");
+
+  if(/\b(?:spreadable cheese|cheese spread)\b/.test(name)) return result("dairy","Cheese","Spreadable Cheese");
+  if(/\b(?:tzatziki|park street deli)\b/.test(name)&&/\b(?:dip|tzatziki)\b/.test(name)) return result("prepared food","Dips & Spreads",/\btzatziki\b/.test(name)?"Tzatziki":"Dip");
+  if(/\b(?:m\s*&\s*m(?:s)?|reeses peanut butter (?:cups?|trees?|eggs?|hearts?)|hersheys (?:milk chocolate )?kisses)\b/.test(name)&&!/\b(?:cookies?|brownies?|cakes?|trail mix|snack mix|pretzels?|muffins?|cereal|yogurt)\b/.test(name)) return result("snacks","Candy & Chocolate","Chocolate");
+  if(/\bferrero (?:ferrero )?collection\b/.test(name)) return result("snacks","Candy & Chocolate","Chocolate Assortments");
+  if(/\b(?:hard caramel(?:s)?|hard candy|hard candies)\b/.test(name)) return result("snacks","Candy & Chocolate","Hard Candy");
+  if(/\b(?:chewy caramels?|caramel candies|caramel candy)\b/.test(name)) return result("snacks","Candy & Chocolate","Caramels");
+  if(/\b(?:fruit chews?|chewy candy|chewy candies)\b/.test(name)&&!/\b(?:dog|puppy|cat|supplement|vitamins?)\b/.test(name)) return result("snacks","Candy & Chocolate","Chewy Candy");
+  if(/\b(?:chomplings?|snack mates|(?:beef|chicken|turkey|meat) (?:mini )?sticks?)\b/.test(name)&&!/\b(?:breaded|mozzarella|fish|crab|raw|dog|puppy|cat|frozen)\b/.test(name)) return result("snacks","Jerky & Meat Snacks","Meat Sticks");
+  if(/\b(?:frito lay|fritolay|clancys)\b/.test(name)&&/\b(?:variety pack|snack combo pack|snack mix variety pack)\b/.test(name)) return result("snacks","Chips","Variety Packs");
+  if(/\b(?:rice cakes?|rice snacks?|rice crisps?)\b/.test(name)) return result("snacks","Rice Snacks");
+  if(/\bbagel chips?\b/.test(name)) return result("snacks","Chips","Bagel Chips");
+  if(/\b(?:pudding cups?|pudding snacks?)\b/.test(name)) return result("snacks","Pudding & Desserts","Pudding Cups");
+  if(/\b(?:mini muffins?|cake bites|cakebites|snack cakes?)\b/.test(name)) return result("snacks","Snack Cakes & Pastries",/\bmuffins?\b/.test(name)?"Mini Muffins":"Snack Cakes");
+  return null;
+}
+
 function inferGroceryCategory(value) {
   const name = String(value || "").normalize("NFKC").toLowerCase().replace(/[’']/g, "").replace(/[-–—]/g, " ");
   // Recognize the sold product rather than an ingredient or flavor.
@@ -63,4 +93,4 @@ function inferIntakeCategory(name) {
   return "other";
 }
 
-module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection };
+module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity };
