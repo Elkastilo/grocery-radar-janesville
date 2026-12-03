@@ -80,6 +80,7 @@ const {
 } = require("./src/email");
 const { calculateUnitPrice, formatUnitPrice } = require("./src/unitPrice");
 const { urlImportPriceFields, shopperPriceBasis } = require("./src/shelfPriceBasis");
+const { buildMasterAudit } = require("./src/masterCatalogAudit");
 const {
   cleanStoreProductLocation,
   hasStoreProductLocation,
@@ -20236,6 +20237,22 @@ function applyCatalogRules(fields,rules) {
 }
 // Read-only audit: use the latest approved import's collection evidence, not a
 // guessed product name, and never override manager-reviewed classifications.
+// Read-only diagnostics; no retailer requests, catalog mutations or automatic merges.
+app.get("/api/admin/catalog-intelligence/master-audit",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
+  const products=await all(`SELECT p.id,p.display_name,p.category,p.default_size_text,p.preferred_brand,p.variant,p.upc,p.default_storage_condition,p.product_attributes_json,i.source_url,i.retailer_description
+    FROM products p LEFT JOIN product_url_imports i ON i.id=(SELECT MAX(j.id) FROM product_url_imports j WHERE j.approved_product_id=p.id AND j.approval_status='approved') WHERE p.status='active' ORDER BY p.id`);
+  const reports=await all(`SELECT pr.id,pr.product_id,pr.price,pr.quantity,pr.unit,pr.size_text,pr.price_basis,pr.comparison_price,pr.comparison_unit,pr.verification_source,pr.source_url,pr.location_verification_status,s.name AS store_name,r.price AS reviewed_price,i.gtin AS import_gtin
+    FROM price_reports pr JOIN products p ON p.id=pr.product_id AND p.status='active' LEFT JOIN stores s ON s.id=pr.store_id LEFT JOIN price_import_rows r ON r.id=pr.source_import_row_id AND r.status='approved' AND r.product_id=pr.product_id AND r.price_report_id=pr.id
+    LEFT JOIN product_url_imports i ON i.id=(SELECT MAX(j.id) FROM product_url_imports j WHERE j.approved_price_report_id=pr.id AND j.approved_product_id=pr.product_id AND j.approval_status='approved')
+    WHERE pr.status='approved' ORDER BY pr.id`);
+  const audit=buildMasterAudit(products.map(p=>{const facets=publicCatalogFacets(p,p.display_name);return {...p,facets,storage:productIntelligence(p,facets)?.storage};}),reports);
+  const kind=cleanText(request.query.kind,40),search=cleanText(request.query.q,100).toLowerCase();
+  const offset=Math.max(0,Number.parseInt(request.query.offset,10)||0);
+  const matched=audit.findings.filter(f=>(!kind||f.kind===kind)&&(!search||[f.product_name,f.reason,f.department,f.store].join(" ").toLowerCase().includes(search)));
+  const {findings,...summary}=audit;
+  response.setHeader("Cache-Control","no-store");
+  response.json({...summary,matched:matched.length,offset,findings:matched.slice(offset,offset+100),note:"Read-only audit of active products and their approved price observations. Findings are review candidates, not confirmed source errors. Barcode format validation does not prove ownership. No retailer data was fetched."});
+}));
 app.get("/api/admin/catalog-intelligence/frozen-audit",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),asyncRoute(async(request,response)=>{
   const rows=await all("SELECT p.id,p.display_name,p.category,p.default_size_text,p.preferred_brand,p.default_storage_condition,p.product_attributes_json,i.fetched_url FROM products p LEFT JOIN product_url_imports i ON i.id=(SELECT MAX(j.id) FROM product_url_imports j WHERE j.approved_product_id=p.id AND j.approval_status='approved') WHERE p.status='active' ORDER BY p.display_name,p.id");
   const suggestions=[],unresolved=[];
