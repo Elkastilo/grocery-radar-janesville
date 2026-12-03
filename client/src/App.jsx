@@ -462,7 +462,7 @@ function ProductCard({ product, bestReport, onOpen, onAddToCart }) {
   const hasPackageEstimate = hasPrice && packageEstimate !== null && safeProduct.best_price_unit === 'lb'
   const exactReport = bestReport && String(bestReport.id) === String(safeProduct.best_report_id) ? bestReport : null
   const storeName = safeProduct.best_store_name || exactReport?.store_name || ''
-  const basis = safeProduct.best_price_basis || exactReport?.price_basis || ''
+  const basis = safeProduct.best_price_display_basis || safeProduct.best_price_basis || exactReport?.price_basis || ''
   const rateUnit = basis.startsWith('per_') ? basis.slice(4).replace('_',' ') : ''
   const brand = productBrand(safeProduct, bestReport)
   const regularPrice = numericPrice(exactReport?.regular_price)
@@ -485,7 +485,7 @@ function ProductCard({ product, bestReport, onOpen, onAddToCart }) {
         </div>
         <div className="price-panel mt-4 flex items-end justify-between gap-3 border-t border-slate-100 py-1 pl-3 pt-4">
           <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-[0.08em] text-slate-500">{rateUnit ? `Price per ${rateUnit}` : hasPackageEstimate ? 'Price per pound' : hasPrice ? 'Current price' : 'Community price'}</p>
+            <p className="text-xs font-bold uppercase tracking-[0.08em] text-slate-500">{rateUnit ? `Price per ${rateUnit}` : hasPackageEstimate ? 'Price per pound' : hasPrice ? basis === 'unverified' ? 'Listed price · unit unverified' : 'Current price' : 'Community price'}</p>
             <p className={`mt-0.5 font-extrabold tracking-tight ${hasPrice ? 'text-3xl text-emerald-700' : 'text-base text-slate-600'}`}>
               {hasPrice ? `${productPrice(safeProduct)}${rateUnit ? `/${rateUnit}` : hasPackageEstimate ? '/lb' : ''}` : 'Price needed'}
             </p>
