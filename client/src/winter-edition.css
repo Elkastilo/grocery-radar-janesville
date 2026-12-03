@@ -28,7 +28,7 @@
 .winter-flurries svg{display:block;width:100%;height:100%}
 .winter-flurries.is-paused>span{animation-play-state:paused}
 @keyframes winter-fall{0%{transform:translate3d(0,-40px,0) rotate(0)}100%{transform:translate3d(35px,110vh,0) rotate(140deg)}}
-.winter-motion-toggle{position:fixed;left:14px;bottom:14px;z-index:35;font-size:.73rem;font-weight:750;background:#f8fcfff2;color:#204e7d;border:1px solid #c1dbf0;border-radius:999px;padding:7px 12px;box-shadow:0 3px 12px #1e4d7a15}
+.winter-motion-toggle{position:fixed;left:14px;bottom:14px;z-index:45;font-size:.73rem;font-weight:750;background:#f8fcfff2;color:#204e7d;border:1px solid #c1dbf0;border-radius:999px;padding:7px 12px;box-shadow:0 3px 12px #1e4d7a15}
 .winter-dashboard-hero,.winter-edition .gr-hero{position:relative;isolation:isolate;display:flex;align-items:center;overflow:hidden;min-height:190px;border-radius:23px;border:1px solid #a3cdee;padding:clamp(20px,2.6vw,38px);background:radial-gradient(ellipse at 78% 25%,#3586c7 0,transparent 45%),linear-gradient(115deg,#092f58 8%,#145c98 62%,#83c6ef);color:#fff;box-shadow:0 12px 28px #174f8024,inset 0 1px 0 #ffffff60}
 .winter-hero-copy,.winter-edition .gr-hero-copy{position:relative;z-index:2;min-width:0;max-width:65%}
 .winter-dashboard-hero h1,.winter-edition .gr-hero h1{font-size:clamp(1.9rem,3.2vw,3.25rem);font-weight:850;line-height:1.1;letter-spacing:-.04em;margin:.45rem 0;max-width:none;color:white}
@@ -149,7 +149,7 @@
 .winter-edition .snowy-fab{background:linear-gradient(145deg,#2b87c5,#104577);border:2px solid #e1f4ff;box-shadow:0 6px 20px #1c5d9e40}
 .winter-edition .snowy-panel-heading{background:linear-gradient(#eff8ff,#e0effe)}
 .winter-edition .winter-home>.winter-hero{background:radial-gradient(ellipse at 90% 0,#9dd9ff 0,transparent 55%),linear-gradient(135deg,#dfefff,#f8fcff 60%,#cbe8fd);color:#123c69}
-@media(max-width:1023px){.winter-motion-toggle{bottom:80px}.winter-store-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.winter-store-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1023px){.winter-motion-toggle{bottom:calc(116px + env(safe-area-inset-bottom, 0px))}.winter-store-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.winter-store-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){
  .winter-dashboard-hero,.winter-edition .gr-hero{border-radius:16px;padding:18px;min-height:0;display:block}
  .winter-hero-copy,.winter-edition .winter-hero--list .winter-hero-copy{max-width:100%}
