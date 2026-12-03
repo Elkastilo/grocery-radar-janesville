@@ -3,7 +3,7 @@ const {normalizePackage}=require("./productImporter");
 const {validateProductForm}=require("./productFormValidation");
 const {CATEGORIES}=require("./validation");
 const {normalizeUnit}=require("./unitPrice");
-const {dairyProductIdentity,petProductIdentity,bakeryProductIdentity}=require("./groceryCategory");
+const {dairyProductIdentity,petProductIdentity,bakeryProductIdentity,householdProductIdentity}=require("./groceryCategory");
 
 const norm=value=>String(value||"").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 const positive=value=>value!==null&&value!==undefined&&value!==""&&Number.isFinite(Number(value))&&Number(value)>0?Number(value):null;
@@ -40,6 +40,8 @@ function buildMasterAudit(products=[],reports=[]){
     if(pet?.facets&&(p.category!==pet.department||f.type!==pet.facets.type||(pet.facets.cut&&f.cut!==pet.facets.cut)))add(p,"classification","review",`Pet product identity suggests Pet Supplies > ${pet.facets.type}${pet.facets.cut?" > "+pet.facets.cut:""}. Verify the saved classification before changing it.`);
     const bakery=bakeryProductIdentity({name:p.display_name});
     if(bakery&&p.category!=="frozen"&&(p.category!==bakery.department||f.type!==bakery.facets.type||(bakery.facets.cut&&f.cut!==bakery.facets.cut)))add(p,"classification","review",`Bakery product identity suggests Bakery > ${bakery.facets.type}${bakery.facets.cut?" > "+bakery.facets.cut:""}. Verify the saved classification before changing it.`);
+    const household=householdProductIdentity({name:p.display_name});
+    if(household?.facets&&!pet?.facets&&(p.category!==household.department||f.type!==household.facets.type||(household.facets.cut&&f.cut!==household.facets.cut)))add(p,"classification","review",`Household product identity suggests Household Essentials > ${household.facets.type}${household.facets.cut?" > "+household.facets.cut:""}. Verify the saved classification before changing it.`);
     const storage=p.storage;
     if(storage&&["staff_verified_label","catalog_record"].includes(storage.source)){
       const value=norm(storage.value);
