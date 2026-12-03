@@ -8,7 +8,7 @@ const { extractFestivalListing } = require("./importers/festival");
 const { extractAldiCollection, ALDI_FULL_COLLECTION_LIMIT } = require("./importers/aldi");
 const { suggestCatalogFacets } = require("./catalogFacets");
 const { CATEGORIES } = require("./validation");
-const { inferGroceryCategory, frozenDessertType } = require("./groceryCategory");
+const { inferGroceryCategory, frozenDessertType, finishedProductClassification } = require("./groceryCategory");
 
 const MAX_CATEGORY_PRODUCTS = 50;
 const CATEGORY_PRODUCT_CHOICES = Object.freeze([10, 25, 50]);
@@ -204,6 +204,8 @@ function categoryFromRetailerLabel(value) {
 }
 
 function importedProductCategory(fields = {}, adapter) {
+  const finished=finishedProductClassification(fields);
+  if(finished)return finished.department;
   if (frozenDessertType(fields)) return "frozen";
   for (const value of [fields.department, ...String(fields.category || "").split(/\s*[>›|]\s*/)]) {
     const category = categoryFromRetailerLabel(value);
@@ -226,7 +228,8 @@ function catalogClassification(fields, adapter) {
   const category = importedProductCategory(fields, adapter);
   const retailerPath = String(fields.category || "").split(/\s*[>›|]\s*/);
   if (categoryFromRetailerLabel(retailerPath[0]) === category) retailerPath.shift();
-  const catalog_facets = suggestCatalogFacets({ ...fields, category: retailerPath.join(" > ") }, category);
+  const finished=finishedProductClassification(fields);
+  const catalog_facets = finished?.department===category ? finished.facets : suggestCatalogFacets({ ...fields, category: retailerPath.join(" > ") }, category);
   return { ...fields, catalog_category: category, catalog_facets, meat_classification: category === "meat" ? catalog_facets : null };
 }
 
