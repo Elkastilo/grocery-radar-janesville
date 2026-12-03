@@ -21,6 +21,9 @@ const { MAX_CATEGORY_PRODUCTS, CATEGORY_PRODUCT_CHOICES, CATEGORY_ENRICHMENT_MAX
 const { groceryStoreRetailerMetadata, walmartDepartmentForSource, walmartStoreDepartmentUrl } = require("./src/retailerStores");
 const { parseWalmartStoreUrl } = require("./src/importers/walmart");
 const { resolveAdapter, supportMatrix } = require("./src/importers/registry");
+const { requiresAuthorizedData } = require("./src/importers/registry");
+const { previewAuthorizedCatalog } = require("./src/importers/authorizedCatalog");
+const { catalogClassification } = require("./src/categoryImporter");
 const { aldiCollectionRequest, fetchAldiFullCollection, aldiItemsRequest, ALDI_FULL_COLLECTION_LIMIT } = require("./src/importers/aldi");
 let tesseract = null;
 let sharp = null;
@@ -18261,6 +18264,15 @@ app.get("/api/admin/product-url-imports/support", requireAdminAccess, requireLog
   response.json({ retailers: supportMatrix(), statuses: ["SUPPORTED", "PARTIAL", "UNAVAILABLE", "UNTESTED"] });
 });
 
+app.post("/api/admin/product-url-imports/authorized-preview",requireAdminAccess,requireLoggedInAdminAction,requireStaffPermission("manage"),limitProductUrlImports,asyncRoute(async(request,response)=>{
+  try{
+    const audit=previewAuthorizedCatalog(request.body);
+    const rules=await catalogClassificationRules();
+    audit.records=audit.records.map(record=>({...record,fields:applyCatalogRules(catalogClassification(record.fields,audit.adapter),rules)}));
+    response.setHeader("Cache-Control","no-store");
+    response.json(audit);
+  }catch(error){response.status(400).json({error:cleanText(error.message,250)});}
+}));
 app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), limitUrlImportAnalysis, boundOwnerUrlAnalysis, asyncRoute(async (request, response) => {
   try {
   const requestedUrl = cleanText(request.body.url, 2000);
@@ -18271,6 +18283,7 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
 
   try {
     const requestedResolution = resolveAdapter(requestedUrl);
+  if(requiresAuthorizedData(requestedUrl)){response.status(403).json({error:"Dollar General website retrieval is disabled. Use an authorized dataset preview or independently verified in-store observations.",code:"AUTHORIZED_SOURCE_REQUIRED"});return;}
     if (!requestedResolution.retailer) { response.status(400).json({ error: "Unsupported retailer. Use a supported retailer product, category, or search URL.", code: "UNSUPPORTED_RETAILER" }); return; }
     const stores = await all("SELECT id, name, address, city, state FROM stores WHERE active = 1 ORDER BY name");
     const fullCollection = request.body.max_products === "all";
@@ -18433,6 +18446,7 @@ app.post("/api/admin/product-url-imports/enrich", requireAdminAccess, requireLog
   const sourceUrl = cleanText(request.body.product_url || currentFields.product_url, 2000);
   if (!sourceUrl) { response.status(400).json({ error: "A source product URL is required to fetch details." }); return; }
   const sourceResolution = resolveAdapter(sourceUrl);
+  if(requiresAuthorizedData(sourceUrl)){response.status(403).json({error:"Dollar General website retrieval is disabled. Use an authorized dataset preview or independently verified in-store observations.",code:"AUTHORIZED_SOURCE_REQUIRED"});return;}
   if (!sourceResolution.retailer || sourceResolution.page_type !== "product") { response.status(400).json({ error: "A supported retailer product-detail URL is required.", code: "INVALID_PRODUCT_URL" }); return; }
   try {
     const stores = await all("SELECT id, name, address, city, state FROM stores WHERE active = 1 ORDER BY name");
@@ -18465,6 +18479,7 @@ app.post("/api/admin/product-url-imports/batch", requireAdminAccess, requireLogg
   let categorySourceUrl;
   try { categorySourceUrl = validateRemoteUrl(request.body.category_source_url).toString(); }
   catch (error) { response.status(400).json({ error: error instanceof SafeFetchError ? error.message : "A valid HTTPS category URL is required." }); return; }
+  if(requiresAuthorizedData(categorySourceUrl)){response.status(403).json({error:"Dollar General website retrieval is disabled. Use an authorized dataset preview or independently verified in-store observations.",code:"AUTHORIZED_SOURCE_REQUIRED"});return;}
   const storeId = Number.parseInt(request.body.store_id, 10);
   const store = Number.isInteger(storeId) && storeId > 0 ? await get("SELECT id, name, address, city, state FROM stores WHERE id = ? AND active = 1", [storeId]) : null;
   if (Number.isInteger(storeId) && storeId > 0 && !store) { response.status(400).json({ error: "Choose an existing active store." }); return; }
@@ -18521,6 +18536,7 @@ app.post("/api/admin/product-url-imports/batch", requireAdminAccess, requireLogg
       const retailerDescription = normalizeRetailerText(input.retailer_description, 500);
       const duplicates = matchDuplicates({ name: draft.item_name, brand: draft.brand, raw_size_text: draft.size_text, gtin: input.gtin, sku: input.sku, product_url: itemSourceUrl }, itemStore.id);
       const duplicateWarning = duplicates.map((candidate) => `${candidate.type}: ${candidate.name || `import #${candidate.import_id}`}`).join("; ").slice(0, 500);
+      if(requiresAuthorizedData(itemSourceUrl))throw Object.assign(new Error("Dollar General website retrieval is disabled. Use an authorized dataset preview or independently verified in-store observations."),{statusCode:403});
       const sourceDomain = sourceDomainFromUrl(itemSourceUrl);
       const batch = await run(`INSERT INTO price_import_batches (source_type, proof_type, photo_path, status, source_url, source_title, source_domain, source_checked_at, default_store_id, batch_title, observed_at, source_text, notes, created_by, location_verification_status, applicable_store_id, location_evidence_text, review_status, created_at, updated_at) VALUES ('website','no_photo','','ready_for_review',?,?,?,?,?,?,?,'','Category URL import. Human approval is required before publication.',?,?,?,?,'waiting',?,?)`, [itemSourceUrl, draft.item_name, sourceDomain, draft.source_checked_at || now, itemStore.id, `Category URL import: ${draft.item_name}`, now, request.adminUser.id, verifiedStoreSource ? "verified_exact_store" : "legacy_unknown", verifiedStoreSource ? itemStore.id : null, verifiedStoreSource ? `Walmart store page established store #${priceSourceStore.retailer_store_id}.` : cleanText(request.body.location_evidence_text, 500), now, now]);
       currentBatchId = batch.lastID;
@@ -18683,6 +18699,7 @@ app.post("/api/admin/product-url-imports/:id/retry-image", requireAdminAccess, r
 }));
 
 app.post("/api/admin/product-url-imports", requireAdminAccess, requireLoggedInAdminAction, requireStaffPermission("manage"), asyncRoute(async (request, response) => {
+  if(requiresAuthorizedData(request.body.source_url)){response.status(403).json({error:"Dollar General website retrieval is disabled. Use an authorized dataset preview or independently verified in-store observations.",code:"AUTHORIZED_SOURCE_REQUIRED"});return;}
   const idempotencyKey = cleanText(request.body.idempotency_key, 100);
   if (idempotencyKey && !/^[a-zA-Z0-9._:-]{16,100}$/.test(idempotencyKey)) { response.status(400).json({ error: "Importer request identifier is invalid." }); return; }
   if (idempotencyKey) {
@@ -20419,7 +20436,7 @@ app.get("/api/admin/catalog-intelligence/price-maintenance",requireAdminAccess,r
 // Monitoring is disabled unless the operator lists authorized retailer hosts.
 const authorizedMonitorHosts=new Set(String(process.env.CATALOG_MONITOR_ALLOWED_HOSTS||"").split(",").map(host=>host.trim().toLowerCase()).filter(host=>/^[a-z0-9.-]+$/.test(host)));
 function monitorSourceAllowed(value){
-  try{const url=validateRemoteUrl(value);const resolution=resolveAdapter(url.toString());return authorizedMonitorHosts.has(url.hostname.toLowerCase())&&resolution.retailer&&resolution.page_type==="product";}catch{return false;}
+  try{const url=validateRemoteUrl(value);const resolution=resolveAdapter(url.toString());return !requiresAuthorizedData(url.href)&&authorizedMonitorHosts.has(url.hostname.toLowerCase())&&resolution.retailer&&resolution.page_type==="product";}catch{return false;}
 }
 let monitorRunning=false;
 async function runDueCatalogMonitor(){
