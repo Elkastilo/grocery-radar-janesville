@@ -2,7 +2,8 @@
 
 // Read-only diagnostics. Findings are review candidates, never automatic corrections.
 // Counts cover the complete catalog; sample IDs are bounded to keep responses small.
-async function catalogAudit({ get, all, eligibleSql, identitySql }) {
+async function catalogAudit({ get, all, eligibleSql, identitySql, today }) {
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error('Catalog audit requires a local calendar date.');
   const reportChecks = {
     invalid_price: "pr.price IS NULL OR pr.price<=0",
     missing_comparison_price: "COALESCE(pr.comparison_price,pr.unit_price,0)<=0",
@@ -11,7 +12,7 @@ async function catalogAudit({ get, all, eligibleSql, identitySql }) {
     nonlocal_or_inactive_store: "s.id IS NULL OR s.active!=1 OR lower(trim(s.city))!='janesville' OR lower(trim(s.state)) NOT IN ('wi','wisconsin')",
     unverified_online_location: "(pr.proof_type='store_page' OR NULLIF(pr.source_url,'') IS NOT NULL) AND COALESCE(pr.location_verification_status,'') NOT IN ('verified_exact_store','verified_market')",
     evidence_gap: "NULLIF(trim(COALESCE(pr.source_url,'')),'') IS NULL AND NULLIF(trim(COALESCE(pr.photo_path,'')),'') IS NULL",
-    expired_promotion: "NULLIF(pr.valid_through_date,'') IS NOT NULL AND date(pr.valid_through_date)<date('now','localtime')",
+    expired_promotion: "NULLIF(pr.valid_through_date,'') IS NOT NULL AND date(pr.valid_through_date)<date('"+today+"')",
     disputed: "COALESCE(pr.dispute_count,0)>0",
     missing_multibuy_terms: "(COALESCE(pr.multibuy_quantity,0)>1 OR pr.price_type='multi_buy') AND (COALESCE(pr.multibuy_quantity,0)<=1 OR COALESCE(pr.multibuy_total_price,0)<=0)",
     ambiguous_discount_basis: "pr.regular_price>pr.price AND COALESCE(pr.price_basis,'') NOT IN ('package','each','per_lb')",
