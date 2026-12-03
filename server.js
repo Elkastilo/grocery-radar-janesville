@@ -1908,6 +1908,7 @@ function formatProduct(row) {
     has_current_price: hasCurrentPrice,
     best_price: hasCurrentPrice ? Number(row.best_price) : null,
     best_price_unit: hasCurrentPrice ? normalizePriceUnit(row.best_price_unit || "") : null,
+    best_price_basis: hasCurrentPrice ? (row.best_price_basis || "") : "",
     best_estimated_item_price: hasCurrentPrice ? parsePrice(row.best_estimated_item_price) : null,
     best_approximate_item_weight: hasCurrentPrice ? parseImportNumber(row.best_approximate_item_weight) : null,
     best_approximate_item_weight_unit: hasCurrentPrice ? normalizePriceUnit(row.best_approximate_item_weight_unit || "") : "",
@@ -1981,12 +1982,12 @@ function formatPublicProduct(row) {
   return product;
 }
 
-function productSelectColumns(alias = "products") {
+function productSelectColumns(alias = "products", sort = "") {
   const eligible = `${publicPriceEligibilitySql("price_reports")}
     AND (NULLIF(${alias}.default_unit, '') IS NULL OR lower(price_reports.unit) = lower(${alias}.default_unit))
     AND (lower(price_reports.unit) NOT IN ('each', 'package') OR NULLIF(${alias}.default_size_text, '') IS NULL OR NULLIF(price_reports.size_text, '') IS NULL OR lower(price_reports.size_text) = lower(${alias}.default_size_text))`;
   const activeUser = "COALESCE(users.account_status, 'active') NOT IN ('suspended', 'banned', 'deleted', 'deactivated')";
-  const order = `COALESCE(price_reports.comparison_price, price_reports.unit_price, price_reports.price) ASC, price_reports.submitted_at DESC, price_reports.id DESC`;
+  const order = sort === "lowest_price" ? "price_reports.price ASC, price_reports.submitted_at DESC, price_reports.id DESC" : `COALESCE(price_reports.comparison_price, price_reports.unit_price, price_reports.price) ASC, price_reports.submitted_at DESC, price_reports.id DESC`;
   const bestReportColumn = (column) => `(
       SELECT price_reports.${column} FROM price_reports JOIN users ON users.id = price_reports.user_id
       WHERE price_reports.product_id = ${alias}.id AND ${eligible} AND ${activeUser}
@@ -2036,6 +2037,7 @@ function productSelectColumns(alias = "products") {
       WHERE price_reports.product_id = ${alias}.id AND ${eligible} AND ${activeUser}
       ORDER BY ${order} LIMIT 1
     ) AS best_price_size_text,
+    ${bestReportColumn("price_basis")},
     ${bestReportColumn("estimated_item_price")},
     ${bestReportColumn("approximate_item_weight")},
     ${bestReportColumn("approximate_item_weight_unit")},
@@ -9374,13 +9376,15 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   const q = searchResolution.effective;
   const storeId = Number.parseInt(request.query.store, 10);
   const category = cleanText(request.query.category, 30).toLowerCase();
-  const sort = cleanText(request.query.sort, 40) || "cheapest_unit_price";
+  const sort = cleanText(request.query.sort, 40) || "lowest_price";
   const filters = [
     publicPriceEligibilitySql("pr"),
     "COALESCE(users.account_status, 'active') NOT IN ('suspended', 'banned', 'deleted', 'deactivated')",
     "(pr.product_id IS NULL OR COALESCE(products.status, 'active') NOT IN ('hidden', 'merged'))"
   ];
   const params = [];
+  const underTen=request.query.price_mode==="under10";
+  if(underTen) filters.push("pr.price > 0 AND pr.price < 10");
 
   if (q) {
     filters.push(`(
@@ -9403,7 +9407,7 @@ app.get("/api/search", asyncRoute(async (request, response) => {
     params.push(...shopperCategories);
   }
 
-  let orderBy = "pr.unit_price ASC, pr.price ASC, pr.submitted_at DESC";
+  let orderBy = "pr.price ASC, pr.submitted_at DESC, pr.id DESC";
 
   if (sort === "newest_report") {
     orderBy = "pr.submitted_at DESC";
@@ -9497,12 +9501,14 @@ app.get("/api/search", asyncRoute(async (request, response) => {
     params
   );
 
+  const productOrder = sort==="newest_report" ? "last_reported_at DESC, products.id ASC" : sort==="highest_confidence" ? "approved_price_count DESC, last_reported_at DESC, products.id ASC" : "best_price IS NULL, best_price ASC, products.id ASC";
+  if(underTen) productFilters.push("products.id IN (SELECT DISTINCT pr10.product_id FROM price_reports pr10 JOIN users ON users.id=pr10.user_id WHERE "+publicPriceEligibilitySql("pr10")+" AND COALESCE(users.account_status, 'active') NOT IN ('suspended','banned','deleted','deactivated') AND pr10.price>0 AND pr10.price<10)");
   const products = priceOnly ? [] : await all(
     `
-      SELECT ${productSelectColumns("products")}
+      SELECT ${productSelectColumns("products", "lowest_price")}
       FROM products
       WHERE ${productFilters.join(" AND ")}
-      ORDER BY approved_price_count DESC, last_reported_at DESC, products.display_name ASC
+      ORDER BY ${productOrder}
       LIMIT 25
     `,
     productParams
@@ -9512,10 +9518,14 @@ app.get("/api/search", asyncRoute(async (request, response) => {
   // user or session through the legacy per-event analytics table.
   await recordSearchDemand(rawQuery, products.length + reports.length);
 
+  const bestIds=products.map(row=>row.best_report_id).filter(Boolean);
+  const bestReports=bestIds.length?await all(`${reportSelectWithProduct()} WHERE pr.id IN (SELECT value FROM json_each(?)) AND ${publicPriceEligibilitySql("pr")} AND COALESCE(users.account_status,'active') NOT IN ('suspended','banned','deleted','deactivated')`,[JSON.stringify(bestIds)]):[];
+  const enrichedBestReports=await enrichRowsWithStoreProductLocations(bestReports);
   const enrichedReports = await enrichRowsWithStoreProductLocations(reports);
   const enrichedProducts = await enrichProductsWithBestStoreLocations(products);
   response.json({
     products: enrichedProducts.map(formatPublicProduct),
+    best_reports: enrichedBestReports.map(formatPublicReport),
     reports: enrichedReports.map(row=>{const report=formatPublicReport(row);return targetUnit?{...report,filtered_unit_price:comparableWeightPrice(row,targetUnit),filtered_unit:targetUnit}:report;}).sort((a,b)=>targetUnit&&sort==="cheapest_unit_price"?a.filtered_unit_price-b.filtered_unit_price:0),
     catalog_facets: [...facetOptions.values()],
     catalog_filter_options: Object.fromEntries(Object.entries(filterOptions).map(([key,values])=>[key,[...values].sort((a,b)=>a.localeCompare(b)).slice(0,300)])),

@@ -782,3 +782,17 @@ body{background:#f4f7f5;color:var(--gr-text)}
 @media(max-width:850px){.gr-browse-layout{grid-template-columns:minmax(0,1fr)}.gr-filter-panel{position:static;max-height:none;padding:12px}.gr-filter-heading{display:none}.gr-mobile-filter{display:flex;width:100%;justify-content:center}.gr-filter-content:not(.is-open){display:none}.gr-filter-panel .gr-filter-content>div{grid-template-columns:repeat(2,minmax(0,1fr))}.gr-detail-hero{grid-template-columns:minmax(0,1fr)}.gr-hero{grid-template-columns:minmax(0,1fr) minmax(0,.55fr)}}
 @media(max-width:620px){.gr-wide{width:calc(100% - 20px);padding-top:10px}.gr-hero{display:block;padding:20px;border-radius:17px}.gr-hero-art{display:none}.gr-hero h1{font-size:2rem}.gr-category-rail button{flex-basis:100px;min-height:80px;font-size:.76rem}.gr-product-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.gr-market-card{padding:10px}.gr-market-image{height:100px!important}.gr-market-card .price-panel{flex-wrap:wrap;gap:4px}.gr-market-card .price-panel>div:last-child{text-align:left}.gr-market-card .price-panel .text-3xl{font-size:1.2rem}.gr-market-identity p:first-child{font-size:.9rem}.gr-market-card .product-favorite{width:32px;height:32px;top:6px;right:6px}.gr-detail-dashboard{display:flex;flex-direction:column}.gr-detail-panel{width:100%}.gr-history-panel{order:-1}.gr-detail-identity{grid-template-columns:minmax(0,1fr)}.gr-detail-image{max-height:230px}.gr-spec-list{display:block}.gr-savings-stats{gap:6px}.gr-savings-stats>div{padding:8px}.gr-savings-stats span{font-size:.7rem}.winter-hero{background:linear-gradient(120deg,#eff9ef,#d6efd9)}.winter-hero-content{width:calc(100% - 2rem)}}
 @media(prefers-reduced-motion:reduce){.gr-market-card,.gr-category-rail button{transition:none!important}}
+
+/* Keep purchase amounts, store names and evidence legible at every card width. */
+.gr-market-card .price-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;align-items:start;padding-left:12px}
+.gr-market-card .price-panel>div:last-child{text-align:left;display:flex;flex-wrap:wrap;gap:4px 9px;align-items:baseline}
+.gr-market-card .price-panel>div:last-child p{margin-top:0}
+.gr-card-store{white-space:normal;overflow-wrap:anywhere}
+.gr-market-card .gr-market-identity{min-height:0}
+.gr-market-card .price-panel:before{top:12px;bottom:12px}
+.gr-market-card .gr-market-image{height:140px!important}
+.gr-market-card>div:last-child{margin-top:auto;padding-top:12px}
+.gr-result-toolbar,.gr-browse section,[data-route-heading]{scroll-margin-top:88px}
+.gr-filter-panel{scrollbar-width:thin;scrollbar-color:#b6c7bb transparent}
+@media(max-width:850px){.gr-filter-panel:has(.gr-mobile-filter[aria-expanded=false])>div:not(.gr-filter-heading){display:none}}
+@media(max-width:620px){.gr-market-card .gr-market-image{height:100px!important}.gr-market-card .price-panel{gap:5px;padding-left:8px}.gr-market-card .price-panel>div:last-child{display:block}.gr-market-card .price-panel>div:last-child p{font-size:.72rem}.gr-market-card>div:last-child{padding-top:10px}.gr-product-grid.is-list .gr-market-image{height:100px!important}}
