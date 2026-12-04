@@ -208,6 +208,11 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  assert.equal(catalogClassification({name:"Baby Wipes",collection_context:"rc-all-household-essentials"},"aldi").catalog_category,"baby");
  assert.equal(catalogClassification({name:"Heart To Tail Cat Litter",collection_context:"rc-all-household-essentials"},"aldi").catalog_category,"pet");
  assert.ok(adminSource.includes("data-export-classification-gaps"));
+ assert.ok(adminSource.includes("data-export-classification-audit"));
+ const humanConflict=catalogClassification({name:"Fresh Strawberries",product_type:"bath tissue"},"aldi");
+ assert.equal(humanConflict.catalog_category,"produce");assert.ok(humanConflict.classification_review_reason);
+ const broadHousehold=catalogClassification({name:"Assorted Item X",product_type:"cleaning tools"},"aldi");
+ assert.ok(broadHousehold.classification_review_reason);
  const householdCases=[
  ["Radiance Lemon Scented Disinfectant Wipes - 75 Count","Cleaning Solutions","Disinfectant & Cleaning Wipes"],
  ["Willow 12 Roll Soft & Strong Bath Tissue - 320 Sheets","Paper Products","Toilet Paper"],
