@@ -289,7 +289,11 @@ function classificationEvidence(fields={},adapter) {
   if(identity)return {department:identity.department,source:"product_identity",conflict:types.some(t=>t!==identity.department)?"Product identity and retailer product type disagree.":""};
   const form=identifyForm(fields.name)||descriptionForm(fields.retailer_description);
   if(form)return {department:form.department,source:"product_form_evidence",conflict:types.some(t=>t!==form.department)?"Product form and retailer product type disagree.":""};
-  if(householdEvidence&&!types.some(t=>t!=="household")&&!inferGroceryCategory(fields.name))return {department:"household",source:householdEvidence.source,conflict:householdEvidence.conflict};
+  if(householdEvidence){
+    const titleInference=inferGroceryCategory(fields.name);
+    if(titleInference&&titleInference!=="household")return {department:titleInference,source:"conflicting_household_evidence",conflict:"Product name and household retailer evidence disagree; verify product."};
+    if(!types.some(t=>t!=="household"))return {department:"household",source:householdEvidence.source,conflict:householdEvidence.conflict||(!householdEvidence.facets.cut?"Household product type is broad; verify the specific product form.":"")};
+  }
   if(types.length===1)return {department:types[0],source:"retailer_product_type"};
   if(types.length>1)return {department:"",source:"conflicting_retailer_types",conflict:"Retailer product types disagree."};
   return null;
