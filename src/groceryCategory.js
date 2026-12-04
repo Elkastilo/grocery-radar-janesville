@@ -305,6 +305,23 @@ function personalCareIdentity(fields={}) {
   const brand=String(fields.brand||"").toLowerCase();
   const result=(type,cut="")=>({department:"health / personal care",facets:{animal:"",type,cut}});
   if(!name||/\b(?:wine|beer|dog|cat|pet|puppy|kitten|baby wipes|baby shampoo|baby lotion|baby wash|diaper cream|infant formula|baby diapers?|laundry|dishwasher|dishwashing|surface cleaner|cleaning wipes|disinfectant wipes|flushable wipes|facial tissues?|paper towels?|candles?|room spray|air freshener|hand soap dispenser|soap dish|toothbrush holder|shower curtain)\b/.test(name))return null;
+  const labels=[fields.product_type,fields.subcategory,fields.category].map(v=>String(v||"").toLowerCase().trim());
+  const evidence=(pattern)=>labels.some(v=>pattern.test(v));
+  if(/\b(?:soap|hand wash)\b.*\blotion\b.*\bset\b/.test(name))return result("Beauty Gift Sets","Soap & Lotion Sets");
+  if(/\b(?:hand cream|hand lotion)\b.*\bgift set\b/.test(name))return result("Beauty Gift Sets","Hand Care Sets");
+  if(/\bold spice\b/.test(name+" "+brand)&&/\bgift set\b/.test(name)&&evidence(/^body care$/))return result("Beauty Gift Sets","Body Care Sets");
+  if(/\b(?:haircare|hair care|hair)\s+sets?\b/.test(name)&&evidence(/^haircare sets?$/))return result("Beauty Gift Sets","Hair Care Sets");
+  if(/\b(?:beauty bars?|bar soaps?)\b/.test(name))return result("Bath & Body","Bar Soap");
+  if(/\b(?:oral rinse|oral wash)\b/.test(name))return result("Oral Care","Mouthwash");
+  if(/\b(?:eye palettes?|microblade effect pens?|brow pens?)\b/.test(name)&&(/\blacura\b/.test(name+" "+brand)||evidence(/^(?:eyeshadow|eyebrow makeup)$/)))return result("Cosmetics","Eye Makeup");
+  if(/\b(?:whey protein)\b/.test(name)&&!/\b(?:bars?|shakes?|ready to drink|cookies?|cereal|yogurt)\b/.test(name)){
+    if(/\bdrink mix\b/.test(name))return result("Sports Nutrition","Protein Drink Mixes");
+    if(/\b(?:powder|blend)\b/.test(name)||evidence(/^protein powders and supplements$/))return result("Sports Nutrition","Protein Powder");
+  }
+  if(/\bcreatine\b/.test(name)&&evidence(/^muscle builders$/))return result("Sports Nutrition","Performance Supplements");
+  if(/\b2 in 1\b/.test(name)&&/\b(?:head & shoulders|pantene)\b/.test(name+" "+brand)&&evidence(/^2 in 1 shampoo and conditioner$/))return result("Hair Care","Shampoo & Conditioner");
+  if(/\b(?:aqua gel|moisturizer)\b/.test(name)&&evidence(/^facial moisturizers$/))return result("Skin Care","Facial Moisturizers");
+  if(/\b(?:burt'?s bees|burts bees)\b/.test(name+" "+brand)&&/\b(?:gift set|holiday minis)\b/.test(name)&&evidence(/^lip balm & lip treatment$/))return result("Skin Care","Lip Care");
   if(/\b(?:make\s*up remov(?:er|ing)|cleansing towelettes|facial cleansing wipes|micellar water)\b/.test(name))return result("Skin Care",/\b(?:towelettes|wipes)\b/.test(name)?"Facial & Makeup Wipes":/\bmicellar\b/.test(name)?"Micellar Water":"Makeup Removers");
   if(/\b(?:lip masks?|lip balms?|lip treatments?|lip scrub)\b/.test(name))return result("Skin Care","Lip Care");
   if(/\b(?:facial (?:sheet |sht )?masks?|sheet masks?|eye patches?)\b/.test(name)||(/\b(?:face masks?|eye masks?)\b/.test(name)&&/\b(?:skincare|skin care|hydrating|lacura|beauty|retinol|vitamin c)\b/.test(name)&&!/\b(?:respirator|disposable face mask|sleep mask)\b/.test(name)))return result("Skin Care",/\beye\b/.test(name)?"Eye Masks & Patches":"Facial Masks");
@@ -340,11 +357,21 @@ function personalCareEvidence(fields={}) {
   const norm=v=>String(v||"").toLowerCase().replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
   const labels=[fields.product_type,fields.subcategory,...String(fields.category||"").split(/\s*[>›|]\s*/)].map(norm).filter(Boolean);
   const broad={"oral hygiene":"Oral Care","oral care":"Oral Care","hair care":"Hair Care","skin care":"Skin Care","body care":"Bath & Body","shaving":"Shaving & Hair Removal","cold, flu & allergy":"Cold Flu & Allergy","vitamins & supplements":"Vitamins & Supplements","first aid":"First Aid","feminine care":"Feminine Care"};
+  const exact={
+    "facial wipes":["Skin Care","Facial & Makeup Wipes"],"facial wash":["Skin Care","Facial Cleansers"],"facial moisturizers":["Skin Care","Facial Moisturizers"],"facial night creams":["Skin Care","Facial Moisturizers"],"facial serums":["Skin Care","Serums"],"facial exfoliants":["Skin Care","Facial Scrubs"],"eye creams":["Skin Care","Eye Creams"],
+    "body care sets":["Beauty Gift Sets",""],"hand care sets":["Beauty Gift Sets",""],"haircare sets":["Beauty Gift Sets","Hair Care Sets"],
+    "bar soaps":["Bath & Body","Bar Soap"],"body lotion & creams":["Bath & Body","Body Moisturizers"],"hand cream":["Bath & Body","Hand & Foot Care"],
+    "oral wash & mouthwash":["Oral Care","Mouthwash"],"eyeshadow":["Cosmetics","Eye Makeup"],"eyebrow makeup":["Cosmetics","Eye Makeup"],"mascara":["Cosmetics","Eye Makeup"],
+    "lip balm & lip treatment":["Skin Care","Lip Care"],"muscle builders":["Sports Nutrition","Performance Supplements"],"protein powders and supplements":["Sports Nutrition",""],
+    "hair conditioners":["Hair Care","Conditioner"],"2 in 1 shampoo and conditioner":["Hair Care","Shampoo & Conditioner"],"head bands":["Hair Accessories","Hair Accessories"],
+    "pain & fever relievers":["Pain & Fever Relief","Pain Relievers"],"children's supplements & vitamins":["Vitamins & Supplements","Children's Vitamins"],"deodorants and antiperspirants":["Deodorant",""]
+  };
   const candidates=[];
   // Exact label only; do not treat arbitrary descriptions as product names.
   for(const label of labels){
     const type=broad[label];
-    if(type)candidates.push({animal:"",type,cut:""});
+    if(exact[label])candidates.push({animal:"",type:exact[label][0],cut:exact[label][1]});
+    else if(type)candidates.push({animal:"",type,cut:""});
     else if(/^(?:toothpaste|mouthwash|shampoo|conditioner|body wash|hand soap|razors?|pain relievers?|fever reducers?|allergy relief|facial cleansers?|makeup removers?|tampons?|multivitamins?|protein powder|vitamin gummies|bandages?|antacids?|nasal spray)$/.test(label)){
       const x=personalCareIdentity({name:label});if(x)candidates.push(x.facets);
     }
