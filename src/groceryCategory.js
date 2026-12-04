@@ -169,6 +169,17 @@ function householdProductIdentity(fields={}) {
   const evidence=[fields.product_type,fields.subcategory,...String(fields.category||"").split(/\s*[>›|]\s*/)].map(v=>String(v||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[-–—]/g," ").trim());
   const brand=String(fields.brand||"").toLowerCase();
   const householdBrand=/\b(?:boulder|willow|power force|radiance|tandil|kirkton house|easy home|activenergy)\b/.test(name+" "+brand);
+  // Shortened retailer titles and named product lines require corroborating words or brand.
+  if(/\boxiclean\b/.test(name+" "+brand)&&/\bodor blasters?\b/.test(name))return result("Laundry","Stain Removers");
+  if(/\b(?:decorative|gift wrapping|gift wrap|craft|holiday)\s+(?:ribbons?|twine)\b/.test(name))return result("Party & Seasonal","Ribbon & Twine");
+  if(/\b(?:weekly|monthly|daily|finance|budget|book club|personal)\s+planners?\b/.test(name)||(/\bpembrook\b/.test(name+" "+brand)&&/\bweekly monthly plan(?:n|ner|ners)?\b/.test(name)))return result("Stationery & Office","Planners");
+  if(/\b(?:notebooks?|journals?|notepads?|sticky notes?)\b/.test(name)&&!/\b(?:laptop|computer|digital)\b/.test(name))return result("Stationery & Office","Notebooks & Journals");
+  if(/\b(?:ballpoint pens?|gel pens?|pencils?|highlighters?|markers?)\b/.test(name)&&!/\b(?:eye|eyebrow|lip|makeup|food coloring)\b/.test(name))return result("Stationery & Office","Writing Supplies");
+  if(/\b(?:puzzle organizers?|puzzle boards?|puzzle mats?|puzzle sorting trays?)\b/.test(name))return result("Toys & Crafts","Puzzle Accessories");
+  if(/\bboulder\b/.test(name+" "+brand)&&/\butility pans?\b/.test(name))return result("Foil & Food Wrap","Disposable Pans");
+  if(/\bboulder\b/.test(name+" "+brand)&&/\brolls?\s+towels?\b/.test(name)&&/\bsheets?\b/.test(name))return result("Paper Products","Paper Towels");
+  if(/\b(?:trash|garbage)\b.*\b(?:four|4)[ -]?flap bags?\b/.test(name))return result("Trash Bins & Bags","Flap Tie Trash Bags");
+  if(/\bmethod\b/.test(name+" "+brand)&&/\ball purpose clea\b/.test(name))return result("Cleaning Solutions","All-Purpose Cleaners");
   if(/\b(?:flushable wipes?|moist toilet (?:wipes?|tissue)|wet toilet tissue)\b/.test(name))return result("Paper Products","Flushable Wipes");
   if(/\b(?:candle holders?|candle accessories|match(?:es)? holders?|matchstick holders?|candle warmers?|candle wicks?|candle wax)\b/.test(name))return result("Air Care","Candle & Match Accessories");
   if(/\b(?:flameless candles?|led candles?|battery operated candles?)\b/.test(name))return result("Air Care","Flameless Candles");
@@ -233,6 +244,10 @@ function householdProductIdentity(fields={}) {
 function householdSupportingEvidence(fields={}) {
   const norm=v=>String(v||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
   const map=[
+    ["Stationery & Office","Planners",/^(?:weekly |monthly |personal )?planners?$/],
+    ["Party & Seasonal","Ribbon & Twine",/^(?:decorative ribbon|decorative twine|ribbons?|twine)$/],
+    ["Toys & Crafts","Puzzle Accessories",/^(?:puzzle organizers?|puzzle accessories)$/],
+    ["Trash Bins & Bags","Flap Tie Trash Bags",/^(?:flap tie|four flap|4 flap) trash bags$/],
     ["Paper Products","Toilet Paper",/^(?:bath tissue|bathroom tissue|toilet paper)$/],
     ["Paper Products","Paper Towels",/^paper towels?$/],
     ["Paper Products","Napkins",/^(?:paper |disposable )?napkins?$/],
@@ -260,7 +275,8 @@ function householdSupportingEvidence(fields={}) {
     ["Food Storage","Food Containers",/^food storage containers$/],
     ["Foil & Food Wrap","Aluminum Foil",/^alumin(?:um|ium) foil$/],
     ["Foil & Food Wrap","Plastic Wrap",/^plastic wrap$/],
-    ["Air Care","Candles",/^(?:scented )?candles?$/],
+    ["Air Care","",/^candles?$/],
+    ["Air Care","Candles",/^scented candles?$/],
     ["Air Care","Flameless Candles",/^(?:led|flameless) candles?$/],
     ["Air Care","Candle & Match Accessories",/^(?:candle|match|matches) holders?$/],
     ["Home Organization","Cable Management",/^(?:cable ties|zip ties|cable management)$/],

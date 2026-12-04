@@ -126,6 +126,47 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  for(const [name,department,product_type,expected] of taxonomyCases)assert.deepEqual(specificRetailerDepartments({name,department,product_type}),[expected]);
  const {catalogClassification}=require("../src/categoryImporter");
 
+
+ const finalHouseholdCases=[
+ ["OxiClean Odor Blasters","Laundry","Stain Removers"],
+ ["Merry Moments Red & White Decorative Twine","Party & Seasonal","Ribbon & Twine"],
+ ["Method Method All Purpose Clea, Pink Grapefruit","Cleaning Solutions","All-Purpose Cleaners"],
+ ["Boulder Utility Pans with Covers - 2 Count","Foil & Food Wrap","Disposable Pans"],
+ ["Piccadilly Weekly Planner for a Tidy Home","Stationery & Office","Planners"],
+ ["Merry Moments Metallic Gold Decorative Ribbon","Party & Seasonal","Ribbon & Twine"],
+ ["Boulder Large Trash Four Flap Bags - 40 Count","Trash Bins & Bags","Flap Tie Trash Bags"],
+ ["Merry Moments Velvet Green Decorative Ribbon","Party & Seasonal","Ribbon & Twine"],
+ ["Kirkton House Ivory Unscented Flameless Candle Set - 4 Pieces","Air Care","Flameless Candles"],
+ ["Merry Moments Silver Snowflake Decorative Ribbon","Party & Seasonal","Ribbon & Twine"],
+ ["Merry Moments Green Velvet Decorative Ribbon","Party & Seasonal","Ribbon & Twine"],
+ ["Kirkton House Puzzle Organizer","Toys & Crafts","Puzzle Accessories"],
+ ["Piccadilly Book Club Weekly Planner","Stationery & Office","Planners"],
+ ["Piccadilly Weekly Finance Planner","Stationery & Office","Planners"],
+ ["Merry Moments Black Satin Decorative Ribbon","Party & Seasonal","Ribbon & Twine"],
+ ["Pembrook Pers. Weekly Monthly Plann, Pink Flowers","Stationery & Office","Planners"],
+ ["Pembrook Pers. Weekly Monthly Plan, Beige Flowers","Stationery & Office","Planners"],
+ ["Kirkton House White Vanilla Flameless Candle Set - 4 Pieces","Air Care","Flameless Candles"],
+ ["Boulder 6 Roll Towel - 110 Sheets","Paper Products","Paper Towels"],
+ ["Febreze Linen & Sky Bathroom Air Freshener","Air Care","Air Fresheners"]
+ ];
+ for(const [name,type,cut] of finalHouseholdCases){
+   const row=catalogClassification({name,collection_context:"rc-all-household-essentials"},"aldi");
+   assert.equal(row.catalog_category,"household",name);
+   assert.deepEqual(row.catalog_facets,{animal:"",type,cut},name);
+   assert.equal(row.classification_review_reason,"",name);
+ }
+ const genericCandle=catalogClassification({name:"Kirkton House Ivory Unscented Flameless Candle Set - 4 Pieces",product_type:"candles"},"aldi");
+ assert.equal(genericCandle.catalog_facets.cut,"Flameless Candles");assert.equal(genericCandle.classification_review_reason,"");
+ const genuineCandleConflict=catalogClassification({name:"Kirkton House Flameless Candle",product_type:"scented candles"},"aldi");
+ assert.ok(genuineCandleConflict.classification_review_reason);
+ const flapBag=catalogClassification({name:"Boulder Large Trash Four Flap Bags - 40 Count",product_type:"trash bags"},"aldi");
+ assert.equal(flapBag.catalog_facets.cut,"Flap Tie Trash Bags");assert.equal(flapBag.classification_review_reason,"");
+ const {calculateUnitPrice,normalizeUnit}=require("../src/unitPrice");
+ assert.equal(calculateUnitPrice(3.79,7.5,"ml").unitPrice,0.5053);
+ for(const [alias,unit] of [["milliliters","ml"],["liters","l"],["grams","g"],["kilograms","kg"],["quarts","qt"],["pints","pt"]]){
+   assert.equal(normalizeUnit(alias),unit);assert.equal(calculateUnitPrice(5,2,alias).unitPrice,2.5);
+ }
+ assert.throws(()=>calculateUnitPrice(3.79,7.5,"unknown"));
  const householdAuditCases=[
  ["Easy Home Black Wet Travel Laundry Bag","Laundry","Laundry Bags"],
  ["Easy Home Red Wet Travel Laundry Bag","Laundry","Laundry Bags"],

@@ -3550,7 +3550,7 @@ function reportEditControls(report, mode) {
         <label><span>Regular price</span><input data-edit-field="regular_price" type="number" min="0.01" max="999" step="0.01" value="${report.regular_price === null ? "" : escapeHtml(report.regular_price)}"></label>
         <label><span>Size</span><input data-edit-field="size_text" type="text" maxlength="80" value="${escapeHtml(report.size_text)}"></label>
         <label><span>Quantity</span><input data-edit-field="quantity" type="number" min="0.01" step="0.01" value="${escapeHtml(report.quantity)}"></label>
-        <label><span>Unit</span><select data-edit-field="unit">${optionRows(["each", "count", "ct", "oz", "lb", "fl oz", "gallon", "pack", "roll", "bottle", "can", "bag"], report.unit)}</select></label>
+        <label><span>Unit</span><select data-edit-field="unit">${optionRows(["each", "count", "ct", "oz", "lb", "fl oz", "ml", "l", "g", "kg", "qt", "pt", "gallon", "pack", "roll", "bottle", "can", "bag"], report.unit)}</select></label>
         <label><span>Proof</span><select data-edit-field="proof_type">${optionRows(["shelf_tag_photo", "receipt_photo", "weekly_ad", "no_photo"], report.proof_type)}</select></label>
         <label><span>Product link</span><input data-edit-field="official_product_url" type="url" maxlength="300" value="${escapeHtml(report.official_product_url || "")}"></label>
         <label><span>Allergy link</span><input data-edit-field="ingredient_info_url" type="url" maxlength="300" value="${escapeHtml(report.ingredient_info_url || "")}"></label>
