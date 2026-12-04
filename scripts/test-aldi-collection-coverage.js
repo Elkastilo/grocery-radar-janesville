@@ -125,6 +125,55 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  // Adapter fixture uses retailer tracking properties; assert the exact taxonomy function independently.
  for(const [name,department,product_type,expected] of taxonomyCases)assert.deepEqual(specificRetailerDepartments({name,department,product_type}),[expected]);
  const {catalogClassification}=require("../src/categoryImporter");
+
+ const householdAuditCases=[
+ ["Easy Home Black Wet Travel Laundry Bag","Laundry","Laundry Bags"],
+ ["Easy Home Red Wet Travel Laundry Bag","Laundry","Laundry Bags"],
+ ["Easy Home Fabric Laundry Hamper, Floral","Laundry","Laundry Hampers"],
+ ["Merry Moments Tree Holiday Crochet Plushie","Toys & Crafts","Plush Toys"],
+ ["Kirkton House Frosted Sugar Plum Candle","Air Care","Candles"],
+ ["Kirkton House Gingerbread House Room Spray","Air Care","Room Sprays & Odor Control"],
+ ["Kirkton House Game Day Garland, Sports","Party & Seasonal","Holiday Decor"],
+ ["KIRKTON HOUSE Marshmallow Washcloths, 8Pk","Home Furnishings","Bath Linens"],
+ ["KIRKTON HOUSE Bag or Wrap Organizer, Wrap Org, Natural","Home Organization","Organizers"],
+ ["Kirkton House Vinyl Tablecloth","Kitchen & Housewares","Table Linens"],
+ ["Kirkton House Flameless LED Candles","Air Care","Flameless Candles"],
+ ["Boulder Tall Drawstring Kitchen Bags","Trash Bins & Bags","Kitchen Trash Bags"],
+ ["Boulder Heavy Duty Aluminum Foil","Foil & Food Wrap","Aluminum Foil"],
+ ["Boulder Heavy Duty Everyday Paper Plates - 10 inch","Disposable Tableware","Plates"],
+ ["Boulder Lavender Scent Extra Strong Tall Kitchen Drawstring Bags - 40 Bags","Trash Bins & Bags","Kitchen Trash Bags"],
+ ["Boulder BPA Free Plastic Wrap","Foil & Food Wrap","Plastic Wrap"],
+ ["Power Force Power Sponge","Cleaning Tools","Sponges & Scrub Pads"],
+ ["Power Force Hero Sponge","Cleaning Tools","Sponges & Scrub Pads"],
+ ["Tide Laundry Pods Free & Gentle, 42 count","Laundry","Detergent Pods"],
+ ["Radiance Premium Dishwasher Gel Pacs","Dishwashing","Dishwasher Pods & Tablets"],
+ ["Tandil Mountain Fresh Liquid Laundry Detergent","Laundry","Liquid Detergent"],
+ ["Mesh Wash Bags","Laundry","Delicates Bags"],
+ ["Cloth Napkins","Kitchen & Housewares","Table Linens"],
+ ["Vacuum Filter","Cleaning Tools","Vacuum Accessories"],
+ ["Reusable Water Bottle","Kitchen & Housewares","Reusable Drinkware"],
+ ["Crochet Kit","Toys & Crafts","Craft Supplies"]
+ ];
+ for(const [name,type,cut] of householdAuditCases){
+   const row=catalogClassification({name,collection_context:"rc-all-household-essentials"},"aldi");
+   assert.equal(row.catalog_category,"household",name);
+   assert.deepEqual(row.catalog_facets,{animal:"",type,cut},name);
+ }
+ const metaCase=catalogClassification({name:"Assorted Item 7",product_type:"bath tissue"},"aldi");
+ assert.equal(metaCase.catalog_category,"household");
+ assert.deepEqual(metaCase.catalog_facets,{animal:"",type:"Paper Products",cut:"Toilet Paper"});
+ const descCase=catalogClassification({name:"Assorted Item 8",retailer_description:"This product is a set of cleaning eraser pads."},"aldi");
+ assert.deepEqual(descCase.catalog_facets,{animal:"",type:"Cleaning Tools",cut:"Cleaning Erasers"});
+ const badEvidence=catalogClassification({name:"Kirkton House Sugar Plum Candle",product_type:"paper towels"},"aldi");
+ assert.ok(badEvidence.classification_review_reason);
+ const badDescription=catalogClassification({name:"Assorted Item 9",product_type:"bath tissue",retailer_description:"These are cleaning eraser pads."},"aldi");
+ assert.ok(badDescription.classification_review_reason);
+ const ingredientOnly=catalogClassification({name:"Unfamiliar Item R",retailer_description:"Made with candle wax.",collection_context:"rc-all-household-essentials"},"aldi");
+ assert.equal(ingredientOnly.catalog_facets,null);
+ assert.ok(ingredientOnly.classification_review_reason);
+ assert.equal(catalogClassification({name:"Bottled Water"},"aldi").catalog_category,"drinks");
+ assert.equal(catalogClassification({name:"Baby Wipes"},"aldi").catalog_category,"baby");
+ assert.equal(catalogClassification({name:"Frozen Chicken Skillet Meal"},"aldi").catalog_category,"frozen");
  const householdRepairCases=[
  ["Boulder Premium 2-Ply All Occasion Napkins","Paper Products","Napkins"],
  ["Power Force Extra Strength Cleaning Eraser Pads - 2 Count","Cleaning Tools","Cleaning Erasers"],
