@@ -300,6 +300,9 @@ function importedProductCategory(fields = {}, adapter) {
   const name = fields.name || "";
   const inferred = inferGroceryCategory(name);
   if (inferred) return inferred;
+  // Preserve the known department for unidentified items in the dedicated household collection.
+  // This is not evidence of a specific product type; unknown types still require review.
+  if(adapter==="aldi"&&/^rc-all-household-essentials\/?$/i.test(String(fields.collection_context||"")))return "household";
   // ALDI can supply a broad product type while naming the cut in the title.
   const meatCut = /\b(?:steaks?|ground beef|(?:bottom round|top round|eye of round|sirloin(?: tip)?|chuck|rump|ribeye|prime rib) roasts?)\b/i;
   const excluded = /\b(?:sauce|seasoning|chips|pizza|sandwich|jerky|frozen|plant.based|vegan|vegetarian|style|flavou?red|fries|tomato|mushroom|dinner|meal|soup|gravy)\b/i;
