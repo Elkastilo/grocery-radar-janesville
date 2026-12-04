@@ -171,11 +171,13 @@ function householdProductIdentity(fields={}) {
   const householdBrand=/\b(?:boulder|willow|power force|radiance|tandil|kirkton house|easy home|activenergy)\b/.test(name+" "+brand);
   if(/\b(?:flushable wipes?|moist toilet (?:wipes?|tissue)|wet toilet tissue)\b/.test(name))return result("Paper Products","Flushable Wipes");
   if(/\b(?:candle holders?|candle accessories|match(?:es)? holders?|matchstick holders?|candle warmers?|candle wicks?|candle wax)\b/.test(name))return result("Air Care","Candle & Match Accessories");
+  if(/\b(?:flameless candles?|led candles?|battery operated candles?)\b/.test(name))return result("Air Care","Flameless Candles");
   if(/\b(?:candles?)\b/.test(name)&&!/\b(?:birthday cake|candle shaped|candle making)\b/.test(name))return result("Air Care","Candles");
   if(/\b(?:cleaning erasers?|eraser pads?|magic erasers?|melamine sponges?)\b/.test(name))return result("Cleaning Tools","Cleaning Erasers");
   if(/\b(?:mopping cloths?|mop pads?|mop refills?|mopping pads?|wet floor cloths?|sweeper refills?|sweeper pads?)\b/.test(name))return result("Cleaning Tools","Mop Pads & Refills");
   if(/\b(?:multi\s*purpose|multi\s*surface|all\s*purpose)\s+cleaners?\b/.test(name))return result("Cleaning Solutions","All-Purpose Cleaners");
   if(/\b(?:party cups?|disposable drinkware)\b/.test(name))return result("Disposable Tableware","Cups");
+  if(/\bcloth napkins?\b/.test(name))return result("Kitchen & Housewares","Table Linens");
   if(/\b(?:napkins?)\b/.test(name)&&(householdBrand||/\b(?:ply|paper|disposable|dinner napkins?|cocktail napkins?)\b/.test(name)))return result("Paper Products","Napkins");
   if(/\bliquid detergent\b/.test(name)&&!/\b(?:dish|dishwashing|dishwasher)\b/.test(name)&&(/\b(?:arm\s*&\s*hammer|tide|gain|persil|tandil|oxiclean|laundry)\b/.test(name+" "+brand)||evidence.some(v=>/^laundry(?: detergent)?$/.test(v))))return result("Laundry","Liquid Detergent");
   if(/\b(?:cable ties?|zip ties?|cord organizers?|cable clips?)\b/.test(name))return result("Home Organization","Cable Management");
@@ -185,6 +187,22 @@ function householdProductIdentity(fields={}) {
   if(/\b(?:gift wrap|wrapping paper|gift bags?|gift tags?|gift bows?)\b/.test(name))return result("Party & Seasonal","Gift Wrap & Bags");
   if(/\b(?:holiday ornaments?|christmas ornaments?|tree ornaments?|holiday decorations?|christmas decorations?|decorative garlands?|holiday wreaths?)\b/.test(name))return result("Party & Seasonal","Holiday Decor");
   if(/\b(?:throw pillows?|decorative pillows?|throw blankets?|area rugs?|doormats?|bath mats?)\b/.test(name))return result("Home Furnishings",/\bpillows?\b/.test(name)?"Pillows":/\bblankets?\b/.test(name)?"Blankets":"Mats & Rugs");
+  // Seasonal and durable products need explicit sold forms, not brand-only guesses.
+  if(/\b(?:laundry bags?|laundry hampers?|mesh wash bags?|delicates bags?)\b/.test(name))return result("Laundry",/\b(?:mesh wash|delicates)\b/.test(name)?"Delicates Bags":/\b(?:hampers?|baskets?)\b/.test(name)?"Laundry Hampers":"Laundry Bags");
+  if(/\b(?:crochet plushies?|crochet plush toys?|stuffed animals?|plushies?|plush toys?)\b/.test(name)&&!/\b(?:dog|cat|pet|baby)\b/.test(name))return result("Toys & Crafts","Plush Toys");
+  if(/\b(?:crochet kits?|knitting kits?|embroidery kits?|craft kits?|yarn|crochet hooks?)\b/.test(name)&&!/\b(?:cat|dog|pet)\b/.test(name))return result("Toys & Crafts","Craft Supplies");
+  if(/\b(?:board games?|jigsaw puzzles?|playing cards?)\b/.test(name)&&!/\b(?:cat|dog|pet)\b/.test(name))return result("Toys & Crafts","Games & Puzzles");
+  if(/\b(?:garlands?|wreaths?)\b/.test(name)&&/\b(?:holiday|christmas|seasonal|game day|decorative|kirkton house|merry moments)\b/.test(name+" "+brand))return result("Party & Seasonal","Holiday Decor");
+  if(/\b(?:washcloths?|bath towels?|hand towels?|bath sheets?|shower curtains?|bathroom rugs?)\b/.test(name)&&!/\bpaper towels?\b/.test(name))return result("Home Furnishings",/\bshower curtains?\b/.test(name)?"Shower Curtains":/\brug[s]?\b/.test(name)?"Mats & Rugs":"Bath Linens");
+  if(/\b(?:bag or wrap organizer|bag organizers?|wrap organizers?|drawer organizers?|drawer dividers?|closet organizers?|shelf organizers?)\b/.test(name))return result("Home Organization","Organizers");
+  if(/\b(?:tablecloths?|table runners?|placemats?|cloth napkins?)\b/.test(name))return result("Kitchen & Housewares","Table Linens");
+  if(/\b(?:drinkware|wine glasses|coffee mugs?|ceramic mugs?|glass tumblers?|travel mugs?|reusable water bottles?|insulated water bottles?)\b/.test(name)&&!/\b(?:bottled water|water bottle packs?|drinking water)\b/.test(name))return result("Kitchen & Housewares","Reusable Drinkware");
+  if(/\b(?:dish racks?|dish drying mats?|sink strainers?|sink caddies)\b/.test(name))return result("Kitchen & Housewares","Sink Accessories");
+  if(/\b(?:vacuum cleaners?|handheld vacuums?|carpet sweepers?|steam mops?)\b/.test(name)&&!/\b(?:bags?|filters?|refills?)\b/.test(name))return result("Cleaning Tools","Cleaning Appliances");
+  if(/\b(?:vacuum bags?|vacuum filters?|vacuum attachments?)\b/.test(name))return result("Cleaning Tools","Vacuum Accessories");
+  if(/\b(?:greeting cards?|holiday cards?)\b/.test(name))return result("Party & Seasonal","Greeting Cards");
+  if(/\b(?:garden hoses?|watering cans?|plant pots?|planters?|garden gloves?)\b/.test(name)&&!/\b(?:peanuts?|mixed nuts|plant based)\b/.test(name))return result("Garden & Outdoor","Gardening Supplies");
+  if(/\b(?:picture frames?|decorative vases?|wall art|decorative figurines?|decorative lanterns?)\b/.test(name))return result("Home Furnishings","Home Decor");
   if(/\b(?:lint rollers?|lint removers?)\b/.test(name))return result("Laundry","Lint Removers");
   if(/\b(?:stain remover|stain removal)\b/.test(name)&&/\b(?:oxiclean|laundry|fabric|shout)\b/.test(name+" "+brand))return result("Laundry","Stain Removers");
   if(/\b(?:dishwasher|dishwashing)\b/.test(name)&&/\b(?:gelpacs?|powerballs?|actionpacs?|tabs?)\b/.test(name))return result("Dishwashing","Dishwasher Pods & Tablets");
