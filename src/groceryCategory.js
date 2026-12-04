@@ -229,6 +229,60 @@ function householdProductIdentity(fields={}) {
   return null;
 }
 
+// Only exact retailer taxonomy labels or explicit sold-product descriptions may supplement a title.
+function householdSupportingEvidence(fields={}) {
+  const norm=v=>String(v||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
+  const map=[
+    ["Paper Products","Toilet Paper",/^(?:bath tissue|bathroom tissue|toilet paper)$/],
+    ["Paper Products","Paper Towels",/^paper towels?$/],
+    ["Paper Products","Napkins",/^(?:paper |disposable )?napkins?$/],
+    ["Paper Products","Facial Tissues",/^(?:facial )?tissues?$/],
+    ["Paper Products","Flushable Wipes",/^flushable wipes?$/],
+    ["Disposable Tableware","",/^disposable tableware$/],
+    ["Disposable Tableware","Cups",/^(?:paper|plastic|disposable|party) cups?$/],
+    ["Disposable Tableware","Plates",/^(?:paper|plastic|disposable) plates?$/],
+    ["Disposable Tableware","Bowls",/^(?:paper|plastic|disposable) bowls?$/],
+    ["Laundry","Liquid Detergent",/^(?:liquid laundry detergent|laundry liquid detergent)$/],
+    ["Laundry","Detergent Pods",/^laundry (?:detergent )?(?:pods|pacs|capsules)$/],
+    ["Laundry","Laundry Bags",/^(?:travel )?laundry bags?$/],
+    ["Laundry","Laundry Hampers",/^laundry hampers?$/],
+    ["Laundry","",/^laundry detergents?$/],
+    ["Dishwashing","Hand Dishwashing Liquid",/^(?:hand dishwashing liquid|dishwashing liquid|dish soap)$/],
+    ["Dishwashing","Dishwasher Pods & Tablets",/^dishwasher (?:pods|tablets|pacs)$/],
+    ["Cleaning Solutions","Disinfectant & Cleaning Wipes",/^(?:disinfectant|disinfecting|cleaning) wipes$/],
+    ["Cleaning Solutions","All-Purpose Cleaners",/^(?:all purpose|multi purpose|multipurpose|multi surface) cleaners?$/],
+    ["Cleaning Tools","Cleaning Erasers",/^(?:cleaning erasers?|melamine sponges?)$/],
+    ["Cleaning Tools","Mop Pads & Refills",/^(?:mop pads|mop refills|mopping cloths)$/],
+    ["Cleaning Tools","",/^cleaning tools$/],
+    ["Cleaning Solutions","",/^cleaning solutions$/],
+    ["Trash Bins & Bags","",/^(?:trash bins & bags|trash bags|garbage bags)$/],
+    ["Food Storage","Freezer Bags",/^freezer bags$/],
+    ["Food Storage","Food Containers",/^food storage containers$/],
+    ["Foil & Food Wrap","Aluminum Foil",/^alumin(?:um|ium) foil$/],
+    ["Foil & Food Wrap","Plastic Wrap",/^plastic wrap$/],
+    ["Air Care","Candles",/^(?:scented )?candles?$/],
+    ["Air Care","Flameless Candles",/^(?:led|flameless) candles?$/],
+    ["Air Care","Candle & Match Accessories",/^(?:candle|match|matches) holders?$/],
+    ["Home Organization","Cable Management",/^(?:cable ties|zip ties|cable management)$/],
+    ["Toys & Crafts","Plush Toys",/^(?:plush toys|plushies|stuffed animals)$/],
+    ["Party & Seasonal","Holiday Decor",/^(?:holiday|christmas) (?:decor|decorations|ornaments)$/],
+    ["Home Furnishings","Bath Linens",/^(?:bath linens|bath towels|washcloths)$/]
+  ];
+  const evidence=[fields.product_type,fields.subcategory,...String(fields.category||"").split(/\s*[>›|]\s*/)].map(norm).filter(Boolean);
+  const candidates=[];
+  for(const value of evidence){const hit=map.find(([, ,pattern])=>pattern.test(value));if(hit)candidates.push({source:"retailer_household_taxonomy",facets:{animal:"",type:hit[0],cut:hit[1]}});}
+  const sentence=norm(fields.retailer_description).split(/[.!?;]/)[0];
+  const explicit=sentence.match(/^(?:this (?:product|item) is|these are|this is|a package of|a box of)\s+(?:an?\s+)?(.+)$/);
+  if(explicit&&!/\b(?:made with|served with|pairs with|serve with|ingredients include|may contain|scented like|shaped like)\b/.test(explicit[1])){
+    const identity=householdProductIdentity({name:explicit[1]});
+    if(identity?.facets)candidates.push({source:"household_description_identity",facets:identity.facets});
+  }
+  if(!candidates.length)return null;
+  const detailed=candidates.find(x=>x.facets.cut)||candidates[0];
+  const conflict=candidates.some(x=>x.facets.type!==detailed.facets.type||(x.facets.cut&&detailed.facets.cut&&x.facets.cut!==detailed.facets.cut));
+  return {department:"household",facets:detailed.facets,source:detailed.source,conflict:conflict?"Household retailer taxonomy and description disagree; verify product type.":""};
+}
+
 function inferGroceryCategory(value) {
   const name = String(value || "").normalize("NFKC").toLowerCase().replace(/[’']/g, "").replace(/[-–—]/g, " ");
   const eggIdentity = petProductIdentity({name}) || householdProductIdentity({name}) || bakeryProductIdentity({name}) || dairyProductIdentity({name}) || eggProductIdentity({name});
@@ -261,4 +315,4 @@ function inferIntakeCategory(name) {
   return "other";
 }
 
-module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity };
+module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity, householdSupportingEvidence };
