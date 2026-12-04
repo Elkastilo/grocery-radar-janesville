@@ -1,7 +1,7 @@
 "use strict";
 
 const { classifyMeat } = require("./meatClassification");
-const { frozenDessertType, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity, householdSupportingEvidence } = require("./groceryCategory");
+const { frozenDessertType, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity, householdSupportingEvidence, personalCareIdentity, personalCareEvidence } = require("./groceryCategory");
 
 function facetLabel(value) {
   if (typeof value !== "string") return "";
@@ -150,8 +150,12 @@ function classifyDepartmentProduct(fields, department) {
   if(department==="dairy"&&(/^(?:refrigerated desserts?|refrigerated puddings?)$/.test(exactType)||/\brefrigerated pudding\b/.test(wholeTitle)))return result("Refrigerated Desserts",/\bpudding\b/.test(wholeTitle)?"Pudding":"");
   if(department==="prepared food"&&/\b(?:hummus|tzatziki|spinach artichoke dip|street corn dip)\b/.test(wholeTitle))return result("Dips & Spreads",/\bhummus\b/.test(wholeTitle)?"Hummus":/\btzatziki\b/.test(wholeTitle)?"Tzatziki":"Dip");
 
-  const identity=petProductIdentity(fields)||householdProductIdentity(fields)||bakeryProductIdentity(fields)||dairyProductIdentity(fields)||snackProductIdentity(fields)||eggProductIdentity(fields);
-  if(identity?.department===department) return identity.facets;
+  const identity=petProductIdentity(fields)||personalCareIdentity(fields)||householdProductIdentity(fields)||bakeryProductIdentity(fields)||dairyProductIdentity(fields)||snackProductIdentity(fields)||eggProductIdentity(fields);
+  if(identity?.department===department||(department==='personal care'&&identity?.department==='health / personal care')) return identity.facets;
+  if(['personal care','health / personal care'].includes(department)){
+    const supporting=personalCareEvidence(fields);
+    if(supporting&&!supporting.conflict&&!identity)return supporting.facets;
+  }
   if(department==="household"){
     const supporting=householdSupportingEvidence(fields);
     if(supporting&&!supporting.conflict&&!identity)return supporting.facets;
@@ -186,8 +190,8 @@ function reviewedCatalogIdentity(fields={}, candidates=[], productsById=new Map(
   if(Number(saved?.version)<3||saved?.department!==row.category)return null;
   const facets=cleanCatalogFacets(saved,row.category);
   if(!facets?.type)return null;
-  const dairyIdentity=petProductIdentity(fields)||householdProductIdentity(fields)||bakeryProductIdentity(fields)||dairyProductIdentity(fields);
-  if(dairyIdentity?.facets&&(dairyIdentity.department!==row.category||dairyIdentity.facets.type!==facets.type||(dairyIdentity.facets.cut&&dairyIdentity.facets.cut!==facets.cut)))return null;
+  const dairyIdentity=petProductIdentity(fields)||personalCareIdentity(fields)||householdProductIdentity(fields)||bakeryProductIdentity(fields)||dairyProductIdentity(fields);
+  if(dairyIdentity?.facets&&((dairyIdentity.department!==row.category&&!(dairyIdentity.department==='health / personal care'&&row.category==='personal care'))||dairyIdentity.facets.type!==facets.type||(dairyIdentity.facets.cut&&dairyIdentity.facets.cut!==facets.cut)))return null;
   // A retailer identifier may be reused. Require package/name/brand
   // consistency rather than accepting a bare barcode at face value.
   if(!normalized(fields.name)||normalized(fields.name)!==normalized(row.display_name))return null;
