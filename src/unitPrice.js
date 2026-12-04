@@ -5,6 +5,12 @@ const SUPPORTED_UNITS = [
   "oz",
   "lb",
   "fl oz",
+  "ml",
+  "l",
+  "g",
+  "kg",
+  "qt",
+  "pt",
   "gallon",
   "pack",
   "roll",
@@ -20,6 +26,12 @@ const UNIT_LABELS = {
   oz: "oz",
   lb: "lb",
   "fl oz": "fl oz",
+  ml: "ml",
+  l: "l",
+  g: "g",
+  kg: "kg",
+  qt: "qt",
+  pt: "pt",
   gallon: "gallon",
   pack: "pack item",
   roll: "roll",
@@ -46,7 +58,7 @@ function normalizeUnit(value) {
     return "oz";
   }
 
-  return unit;
+  return ({milliliter:"ml",milliliters:"ml",millilitre:"ml",millilitres:"ml",liter:"l",liters:"l",litre:"l",litres:"l",gram:"g",grams:"g",kilogram:"kg",kilograms:"kg",quart:"qt",quarts:"qt",pint:"pt",pints:"pt"})[unit] || unit;
 }
 
 function roundToFourCents(value) {
