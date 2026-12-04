@@ -403,7 +403,7 @@ function babyProductIdentity(fields={}) {
   if(/\b(?:baby wipes?|diaper wipes?|nappy wipes?)\b/.test(name)||(babyBrand&&/\bwipes?\b/.test(name)))return result("Diapers & Wipes","Wipes");
   if(/\b(?:infant formula|baby formula|toddler formula|toddler nutritional drink)\b/.test(name)||(babyBrand&&/\bformula\b/.test(name)&&!/\b(?:wash|shampoo|cream|lotion|wipes)\b/.test(name))){
     const toddler=/\btoddler\b/.test(name);
-    return result(toddler?"Toddler Nutrition":"Infant Formula",/\b(?:ready to feed|ready to use)\b/.test(name)?"Ready to Feed":/\b(?:liquid concentrate|concentrated liquid)\b/.test(name)?"Liquid Concentrate":/\b(?:powder|powdered)\b/.test(name)?"Powder": "");
+    return result(toddler?"Toddler Nutrition":"Infant Formula",/\b(?:ready to feed|ready to use)\b/.test(name)?"Ready To Feed":/\b(?:liquid concentrate|concentrated liquid)\b/.test(name)?"Liquid Concentrate":/\b(?:powder|powdered)\b/.test(name)?"Powder": "");
   }
   if(trusted&&/\b(?:baby food|puree|pureed|purée|baby cereal|infant cereal|toddler meals?|baby meals?)\b/.test(name)&&!/\b(?:empty pouches?|pouch holders?|reusable pouches?|feeding spoons?|snack pouches? holders?)\b/.test(name)){
     if(/\b(?:cereal)\b/.test(name))return result("Baby Food","Baby Cereal");
