@@ -165,7 +165,51 @@ function bakeryProductIdentity(fields={}) {
 function householdProductIdentity(fields={}) {
   const name=String(fields.name||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
   const result=(type,cut="")=>({department:"household",facets:{animal:"",type,cut}});
-  if(!name||/\b(?:baby wipes|diaper wipes|facial wipes|makeup remover wipes|personal cleansing wipes|body wipes|pet wipes|dog wipes|cat wipes|hand sanitizer|antiseptic wipes|flushable wipes|moist toilet wipes|skin disinfectant)\b/.test(name))return null;
+  if(!name||/\b(?:baby wipes|diaper wipes|facial wipes|makeup remover wipes|personal cleansing wipes|body wipes|pet wipes|dog wipes|cat wipes|hand sanitizer|antiseptic wipes|skin disinfectant)\b/.test(name))return null;
+  const evidence=[fields.product_type,fields.subcategory,...String(fields.category||"").split(/\s*[>›|]\s*/)].map(v=>String(v||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[-–—]/g," ").trim());
+  const brand=String(fields.brand||"").toLowerCase();
+  const householdBrand=/\b(?:boulder|willow|power force|radiance|tandil|kirkton house|easy home|activenergy)\b/.test(name+" "+brand);
+  if(/\b(?:flushable wipes?|moist toilet (?:wipes?|tissue)|wet toilet tissue)\b/.test(name))return result("Paper Products","Flushable Wipes");
+  if(/\b(?:candle holders?|candle accessories|match(?:es)? holders?|matchstick holders?|candle warmers?|candle wicks?|candle wax)\b/.test(name))return result("Air Care","Candle & Match Accessories");
+  if(/\b(?:flameless candles?|led candles?|battery operated candles?)\b/.test(name))return result("Air Care","Flameless Candles");
+  if(/\b(?:candles?)\b/.test(name)&&!/\b(?:birthday cake|candle shaped|candle making)\b/.test(name))return result("Air Care","Candles");
+  if(/\b(?:cleaning erasers?|eraser pads?|magic erasers?|melamine sponges?)\b/.test(name))return result("Cleaning Tools","Cleaning Erasers");
+  if(/\b(?:mopping cloths?|mop pads?|mop refills?|mopping pads?|wet floor cloths?|sweeper refills?|sweeper pads?)\b/.test(name))return result("Cleaning Tools","Mop Pads & Refills");
+  if(/\b(?:multi\s*purpose|multi\s*surface|all\s*purpose)\s+cleaners?\b/.test(name))return result("Cleaning Solutions","All-Purpose Cleaners");
+  if(/\b(?:party cups?|disposable drinkware)\b/.test(name))return result("Disposable Tableware","Cups");
+  if(/\bcloth napkins?\b/.test(name))return result("Kitchen & Housewares","Table Linens");
+  if(/\b(?:napkins?)\b/.test(name)&&(householdBrand||/\b(?:ply|paper|disposable|dinner napkins?|cocktail napkins?)\b/.test(name)))return result("Paper Products","Napkins");
+  if(/\bliquid detergent\b/.test(name)&&!/\b(?:dish|dishwashing|dishwasher)\b/.test(name)&&(/\b(?:arm\s*&\s*hammer|tide|gain|persil|tandil|oxiclean|laundry)\b/.test(name+" "+brand)||evidence.some(v=>/^laundry(?: detergent)?$/.test(v))))return result("Laundry","Liquid Detergent");
+  if(/\b(?:cable ties?|zip ties?|cord organizers?|cable clips?)\b/.test(name))return result("Home Organization","Cable Management");
+  if(/\b(?:extension cords?|power strips?|surge protectors?|outlet adapters?)\b/.test(name))return result("Home Essentials","Electrical Accessories");
+  if(/\b(?:screwdrivers?|pliers|wrenches?|socket sets?|tool kits?|tape measures?|utility knives?|hex keys?)\b/.test(name))return result("Tools & Hardware","Hand Tools");
+  if(/\b(?:picture hanging kits?|adhesive hooks?|wall hooks?|fastener assortments?|screw assortments?)\b/.test(name))return result("Tools & Hardware","Fasteners & Hooks");
+  if(/\b(?:gift wrap|wrapping paper|gift bags?|gift tags?|gift bows?)\b/.test(name))return result("Party & Seasonal","Gift Wrap & Bags");
+  if(/\b(?:holiday ornaments?|christmas ornaments?|tree ornaments?|holiday decorations?|christmas decorations?|decorative garlands?|holiday wreaths?)\b/.test(name))return result("Party & Seasonal","Holiday Decor");
+  if(/\b(?:throw pillows?|decorative pillows?|throw blankets?|area rugs?|doormats?|bath mats?)\b/.test(name))return result("Home Furnishings",/\bpillows?\b/.test(name)?"Pillows":/\bblankets?\b/.test(name)?"Blankets":"Mats & Rugs");
+  // Seasonal and durable products need explicit sold forms, not brand-only guesses.
+  if(/\b(?:laundry bags?|laundry hampers?|mesh wash bags?|delicates bags?)\b/.test(name))return result("Laundry",/\b(?:mesh wash|delicates)\b/.test(name)?"Delicates Bags":/\b(?:hampers?|baskets?)\b/.test(name)?"Laundry Hampers":"Laundry Bags");
+  if(/\b(?:crochet plushies?|crochet plush toys?|stuffed animals?|plushies?|plush toys?)\b/.test(name)&&!/\b(?:dog|cat|pet|baby)\b/.test(name))return result("Toys & Crafts","Plush Toys");
+  if(/\b(?:crochet kits?|knitting kits?|embroidery kits?|craft kits?|yarn|crochet hooks?)\b/.test(name)&&!/\b(?:cat|dog|pet)\b/.test(name))return result("Toys & Crafts","Craft Supplies");
+  if(/\b(?:board games?|jigsaw puzzles?|playing cards?)\b/.test(name)&&!/\b(?:cat|dog|pet)\b/.test(name))return result("Toys & Crafts","Games & Puzzles");
+  if(/\b(?:garlands?|wreaths?)\b/.test(name)&&/\b(?:holiday|christmas|seasonal|game day|decorative|kirkton house|merry moments)\b/.test(name+" "+brand))return result("Party & Seasonal","Holiday Decor");
+  if(/\b(?:washcloths?|bath towels?|hand towels?|bath sheets?|shower curtains?|bathroom rugs?)\b/.test(name)&&!/\bpaper towels?\b/.test(name))return result("Home Furnishings",/\bshower curtains?\b/.test(name)?"Shower Curtains":/\brug[s]?\b/.test(name)?"Mats & Rugs":"Bath Linens");
+  if(/\b(?:bag or wrap organizer|bag organizers?|wrap organizers?|drawer organizers?|drawer dividers?|closet organizers?|shelf organizers?)\b/.test(name))return result("Home Organization","Organizers");
+  if(/\b(?:tablecloths?|table runners?|placemats?|cloth napkins?)\b/.test(name))return result("Kitchen & Housewares","Table Linens");
+  if(/\b(?:drinkware|wine glasses|coffee mugs?|ceramic mugs?|glass tumblers?|travel mugs?|reusable water bottles?|insulated water bottles?)\b/.test(name)&&!/\b(?:bottled water|water bottle packs?|drinking water)\b/.test(name))return result("Kitchen & Housewares","Reusable Drinkware");
+  if(/\b(?:dish racks?|dish drying mats?|sink strainers?|sink caddies)\b/.test(name))return result("Kitchen & Housewares","Sink Accessories");
+  if(/\b(?:vacuum cleaners?|handheld vacuums?|carpet sweepers?|steam mops?)\b/.test(name)&&!/\b(?:bags?|filters?|refills?)\b/.test(name))return result("Cleaning Tools","Cleaning Appliances");
+  if(/\b(?:vacuum bags?|vacuum filters?|vacuum attachments?)\b/.test(name))return result("Cleaning Tools","Vacuum Accessories");
+  if(/\b(?:greeting cards?|holiday cards?)\b/.test(name))return result("Party & Seasonal","Greeting Cards");
+  if(/\b(?:garden hoses?|watering cans?|plant pots?|planters?|garden gloves?)\b/.test(name)&&!/\b(?:peanuts?|mixed nuts|plant based)\b/.test(name))return result("Garden & Outdoor","Gardening Supplies");
+  if(/\b(?:picture frames?|decorative vases?|wall art|decorative figurines?|decorative lanterns?)\b/.test(name))return result("Home Furnishings","Home Decor");
+  if(/\b(?:lint rollers?|lint removers?)\b/.test(name))return result("Laundry","Lint Removers");
+  if(/\b(?:stain remover|stain removal)\b/.test(name)&&/\b(?:oxiclean|laundry|fabric|shout)\b/.test(name+" "+brand))return result("Laundry","Stain Removers");
+  if(/\b(?:dishwasher|dishwashing)\b/.test(name)&&/\b(?:gelpacs?|powerballs?|actionpacs?|tabs?)\b/.test(name))return result("Dishwashing","Dishwasher Pods & Tablets");
+  if(/\b(?:dishwashing|dishwasher)\b/.test(name)&&/\b(?:scrubbers?|scrub sponges?)\b/.test(name))return result("Cleaning Tools","Sponges & Scrub Pads");
+  if(/\b(?:food storage|meal prep)\b/.test(name)&&/\b(?:containers?|sets?|bowls?)\b/.test(name))return result("Food Storage","Food Containers");
+  if(/\b(?:fly swatters?|insect traps?|ant traps?|mouse traps?)\b/.test(name))return result("Pest Control","Traps & Swatters");
+  if(/\b(?:insect repellent|bug spray)\b/.test(name)&&/\b(?:home|indoor|outdoor|household)\b/.test(name))return result("Pest Control","Insect Control");
   if(/\b(?:toilet paper|bath tissue|bathroom tissue|paper towels?|facial tissues?|paper napkins?|disposable napkins?)\b/.test(name))return result("Paper Products",/\b(?:toilet paper|bath tissue|bathroom tissue)\b/.test(name)?"Toilet Paper":/\bpaper towels?\b/.test(name)?"Paper Towels":/\b(?:facial tissues?)\b/.test(name)?"Facial Tissues":"Napkins");
   if(/\b(?:paper|plastic|foam|disposable|compostable|palm leaf)\s+(?:plates?|bowls?|cups?|cutlery|utensils?|forks?|spoons?|knives|straws?)\b/.test(name))return result("Disposable Tableware",/\bplates?\b/.test(name)?"Plates":/\bbowls?\b/.test(name)?"Bowls":/\bcups?\b/.test(name)?"Cups":/\bstraws?\b/.test(name)?"Straws":"Cutlery");
   if(/\b(?:laundry detergents?|laundry detergent pacs?|washing powder|laundry pods?|laundry pacs?|laundry sheets?|fabric softener|dryer sheets?|dryer balls?|scent boosters?|laundry sanitizer|laundry stain remover|laundry bleach)\b/.test(name))return result("Laundry",/\b(?:fabric softener)\b/.test(name)?"Fabric Softener":/\bdryer sheets?\b/.test(name)?"Dryer Sheets":/\bdryer balls?\b/.test(name)?"Dryer Balls":/\bscent boosters?\b/.test(name)?"Scent Boosters":/\bstain remover\b/.test(name)?"Stain Removers":/\bsanitizer\b/.test(name)?"Laundry Sanitizers":/\bbleach\b/.test(name)?"Laundry Bleach":/\b(?:pods?|pacs?|capsules?|tablets?)\b/.test(name)?"Detergent Pods":/\b(?:powder|powdered)\b/.test(name)?"Powder Detergent":/\b(?:laundry sheets?|detergent sheets?)\b/.test(name)?"Detergent Sheets":/\bliquid\b/.test(name)?"Liquid Detergent":"Detergent");
@@ -183,6 +227,60 @@ function householdProductIdentity(fields={}) {
     return result("Kitchen & Housewares",/\b(?:cookware|frying pans?|skillets?|saucepans?)\b/.test(name)?"Cookware":/\b(?:baking sheets?|bakeware)\b/.test(name)?"Bakeware":/\b(?:kitchen towels?|dish towels?|oven mitts?|pot holders?)\b/.test(name)?"Kitchen Linens":"Kitchen Tools");
   }
   return null;
+}
+
+// Only exact retailer taxonomy labels or explicit sold-product descriptions may supplement a title.
+function householdSupportingEvidence(fields={}) {
+  const norm=v=>String(v||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
+  const map=[
+    ["Paper Products","Toilet Paper",/^(?:bath tissue|bathroom tissue|toilet paper)$/],
+    ["Paper Products","Paper Towels",/^paper towels?$/],
+    ["Paper Products","Napkins",/^(?:paper |disposable )?napkins?$/],
+    ["Paper Products","Facial Tissues",/^(?:facial )?tissues?$/],
+    ["Paper Products","Flushable Wipes",/^flushable wipes?$/],
+    ["Disposable Tableware","",/^disposable tableware$/],
+    ["Disposable Tableware","Cups",/^(?:paper|plastic|disposable|party) cups?$/],
+    ["Disposable Tableware","Plates",/^(?:paper|plastic|disposable) plates?$/],
+    ["Disposable Tableware","Bowls",/^(?:paper|plastic|disposable) bowls?$/],
+    ["Laundry","Liquid Detergent",/^(?:liquid laundry detergent|laundry liquid detergent)$/],
+    ["Laundry","Detergent Pods",/^laundry (?:detergent )?(?:pods|pacs|capsules)$/],
+    ["Laundry","Laundry Bags",/^(?:travel )?laundry bags?$/],
+    ["Laundry","Laundry Hampers",/^laundry hampers?$/],
+    ["Laundry","",/^laundry detergents?$/],
+    ["Dishwashing","Hand Dishwashing Liquid",/^(?:hand dishwashing liquid|dishwashing liquid|dish soap)$/],
+    ["Dishwashing","Dishwasher Pods & Tablets",/^dishwasher (?:pods|tablets|pacs)$/],
+    ["Cleaning Solutions","Disinfectant & Cleaning Wipes",/^(?:disinfectant|disinfecting|cleaning) wipes$/],
+    ["Cleaning Solutions","All-Purpose Cleaners",/^(?:all purpose|multi purpose|multipurpose|multi surface) cleaners?$/],
+    ["Cleaning Tools","Cleaning Erasers",/^(?:cleaning erasers?|melamine sponges?)$/],
+    ["Cleaning Tools","Mop Pads & Refills",/^(?:mop pads|mop refills|mopping cloths)$/],
+    ["Cleaning Tools","",/^cleaning tools$/],
+    ["Cleaning Solutions","",/^cleaning solutions$/],
+    ["Trash Bins & Bags","",/^(?:trash bins & bags|trash bags|garbage bags)$/],
+    ["Food Storage","Freezer Bags",/^freezer bags$/],
+    ["Food Storage","Food Containers",/^food storage containers$/],
+    ["Foil & Food Wrap","Aluminum Foil",/^alumin(?:um|ium) foil$/],
+    ["Foil & Food Wrap","Plastic Wrap",/^plastic wrap$/],
+    ["Air Care","Candles",/^(?:scented )?candles?$/],
+    ["Air Care","Flameless Candles",/^(?:led|flameless) candles?$/],
+    ["Air Care","Candle & Match Accessories",/^(?:candle|match|matches) holders?$/],
+    ["Home Organization","Cable Management",/^(?:cable ties|zip ties|cable management)$/],
+    ["Toys & Crafts","Plush Toys",/^(?:plush toys|plushies|stuffed animals)$/],
+    ["Party & Seasonal","Holiday Decor",/^(?:holiday|christmas) (?:decor|decorations|ornaments)$/],
+    ["Home Furnishings","Bath Linens",/^(?:bath linens|bath towels|washcloths)$/]
+  ];
+  const evidence=[fields.product_type,fields.subcategory,...String(fields.category||"").split(/\s*[>›|]\s*/)].map(norm).filter(Boolean);
+  const candidates=[];
+  for(const value of evidence){const hit=map.find(([, ,pattern])=>pattern.test(value));if(hit)candidates.push({source:"retailer_household_taxonomy",facets:{animal:"",type:hit[0],cut:hit[1]}});}
+  const sentence=norm(fields.retailer_description).split(/[.!?;]/)[0];
+  const explicit=sentence.match(/^(?:this (?:product|item) is|these are|this is|a package of|a box of)\s+(?:an?\s+)?(.+)$/);
+  if(explicit&&!/\b(?:made with|served with|pairs with|serve with|ingredients include|may contain|scented like|shaped like)\b/.test(explicit[1])){
+    const identity=householdProductIdentity({name:explicit[1]});
+    if(identity?.facets)candidates.push({source:"household_description_identity",facets:identity.facets});
+  }
+  if(!candidates.length)return null;
+  const detailed=candidates.find(x=>x.facets.cut)||candidates[0];
+  const conflict=candidates.some(x=>x.facets.type!==detailed.facets.type||(x.facets.cut&&detailed.facets.cut&&x.facets.cut!==detailed.facets.cut));
+  return {department:"household",facets:detailed.facets,source:detailed.source,conflict:conflict?"Household retailer taxonomy and description disagree; verify product type.":""};
 }
 
 function inferGroceryCategory(value) {
@@ -217,4 +315,4 @@ function inferIntakeCategory(name) {
   return "other";
 }
 
-module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity };
+module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity, householdSupportingEvidence };

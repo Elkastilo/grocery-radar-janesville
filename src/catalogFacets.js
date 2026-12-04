@@ -1,7 +1,7 @@
 "use strict";
 
 const { classifyMeat } = require("./meatClassification");
-const { frozenDessertType, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity } = require("./groceryCategory");
+const { frozenDessertType, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity, householdSupportingEvidence } = require("./groceryCategory");
 
 function facetLabel(value) {
   if (typeof value !== "string") return "";
@@ -152,6 +152,10 @@ function classifyDepartmentProduct(fields, department) {
 
   const identity=petProductIdentity(fields)||householdProductIdentity(fields)||bakeryProductIdentity(fields)||dairyProductIdentity(fields)||snackProductIdentity(fields)||eggProductIdentity(fields);
   if(identity?.department===department) return identity.facets;
+  if(department==="household"){
+    const supporting=householdSupportingEvidence(fields);
+    if(supporting&&!supporting.conflict&&!identity)return supporting.facets;
+  }
   if (department === "frozen") { const dessert=frozenDessertType(fields); if(dessert) return {animal:"",type:"Ice Cream & Desserts",cut:dessert}; }
   const key = department === "health / personal care" ? "personal care" : department;
   const candidates = rules[key] || [];
