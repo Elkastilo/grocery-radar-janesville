@@ -20,7 +20,7 @@ const { findDuplicateCandidates, createDuplicateMatcher, parsePrice, normalizeRe
 const { MAX_CATEGORY_PRODUCTS, CATEGORY_PRODUCT_CHOICES, CATEGORY_ENRICHMENT_MAX_REQUESTS, CATEGORY_ENRICHMENT_CONCURRENCY, CategoryImportError, categoryUrlHint, productImportReadiness, mergeCategoryProductDetails, enrichCategoryAnalysis, analyzePage, mergeWalmartStoreAnalysis } = require("./src/categoryImporter");
 const { groceryStoreRetailerMetadata, walmartDepartmentForSource, walmartStoreDepartmentUrl } = require("./src/retailerStores");
 const { parseWalmartStoreUrl } = require("./src/importers/walmart");
-const { resolveAdapter, supportMatrix } = require("./src/importers/registry");
+const { resolveAdapter, supportMatrix, festivalSourceRestriction } = require("./src/importers/registry");
 const { aldiCollectionRequest, fetchAldiFullCollection, aldiItemsRequest, ALDI_FULL_COLLECTION_LIMIT } = require("./src/importers/aldi");
 let tesseract = null;
 let sharp = null;
@@ -18270,6 +18270,8 @@ app.post("/api/admin/product-url-imports/analyze", requireAdminAccess, requireLo
   }
 
   try {
+    const festivalRestriction = festivalSourceRestriction(requestedUrl);
+    if (festivalRestriction) { response.status(403).json({ error: festivalRestriction, code: "FESTIVAL_SOURCE_RESTRICTED" }); return; }
     const requestedResolution = resolveAdapter(requestedUrl);
     if (!requestedResolution.retailer) { response.status(400).json({ error: "Unsupported retailer. Use a supported retailer product, category, or search URL.", code: "UNSUPPORTED_RETAILER" }); return; }
     const stores = await all("SELECT id, name, address, city, state FROM stores WHERE active = 1 ORDER BY name");
@@ -18432,6 +18434,8 @@ app.post("/api/admin/product-url-imports/enrich", requireAdminAccess, requireLog
   const currentFields = currentProduct.fields && typeof currentProduct.fields === "object" && !Array.isArray(currentProduct.fields) ? currentProduct.fields : {};
   const sourceUrl = cleanText(request.body.product_url || currentFields.product_url, 2000);
   if (!sourceUrl) { response.status(400).json({ error: "A source product URL is required to fetch details." }); return; }
+  const festivalRestriction = festivalSourceRestriction(sourceUrl);
+  if (festivalRestriction) { response.status(403).json({ error: festivalRestriction, code: "FESTIVAL_SOURCE_RESTRICTED" }); return; }
   const sourceResolution = resolveAdapter(sourceUrl);
   if (!sourceResolution.retailer || sourceResolution.page_type !== "product") { response.status(400).json({ error: "A supported retailer product-detail URL is required.", code: "INVALID_PRODUCT_URL" }); return; }
   try {
@@ -18511,6 +18515,8 @@ app.post("/api/admin/product-url-imports/batch", requireAdminAccess, requireLogg
       const inferredFacets=suggestCatalogFacets({name:draft.item_name},draft.category);
       if(draft.category==="other"||!(reviewedFacets?.type||inferredFacets?.type))throw Object.assign(new Error("Choose a valid department and product type before approving this category import."),{statusCode:400});
 
+      const festivalRestriction = festivalSourceRestriction(draft.source_url) || festivalSourceRestriction(categorySourceUrl);
+      if (festivalRestriction) throw Object.assign(new Error(festivalRestriction), { statusCode: 403 });
       let itemSourceUrl;
       try { itemSourceUrl = validateRemoteUrl(draft.source_url).toString(); }
       catch { throw Object.assign(new Error(`Product source URL is invalid for ${draft.item_name}.`), { statusCode: 400 }); }
@@ -18580,6 +18586,8 @@ app.post("/api/admin/product-url-imports/:id/approve", requireAdminAccess, requi
   const store = await get("SELECT id,name,city,state FROM stores WHERE id=? AND active=1", [imported.store_id]);
   if (!store) { response.status(409).json({ error: "The selected store is no longer active.", code: "STORE_REQUIRED" }); return; }
 
+  const festivalRestriction = festivalSourceRestriction(imported.source_url);
+  if (festivalRestriction) { response.status(403).json({ error: festivalRestriction, code: "FESTIVAL_SOURCE_RESTRICTED" }); return; }
   const requiredData = productImportReadiness({ name: imported.item_name, price: imported.price, regular_price: imported.regular_price, product_url: imported.source_url, raw_size_text: imported.raw_size_text || imported.size_text, image_url: imported.image_source_url }, { storeId: store.id, retailerRecognized: Boolean(resolveAdapter(imported.source_url).retailer), locationConfirmable: true });
   if (!requiredData.ready) {
     response.status(400).json({ error: requiredData.reasons.includes("price_required") ? "A valid current price greater than zero is required before approval." : "Required product details are missing or invalid.", code: "IMPORT_DETAILS_REQUIRED", readiness: requiredData });
@@ -18729,6 +18737,8 @@ app.post("/api/admin/product-url-imports", requireAdminAccess, requireLoggedInAd
     response.status(400).json({ error: "Choose an existing active store." });
     return;
   }
+  const festivalRestriction = festivalSourceRestriction(draft.source_url);
+  if (festivalRestriction) { response.status(403).json({ error: festivalRestriction, code: "FESTIVAL_SOURCE_RESTRICTED" }); return; }
   const requiredData = productImportReadiness({ name: draft.item_name, price: currentPrice, regular_price: regularPrice, product_url: draft.source_url, raw_size_text: draft.size_text, image_url: request.body.image_source_url }, { storeId: draft.store_id, retailerRecognized: Boolean(resolveAdapter(draft.source_url).retailer), locationConfirmable: true });
   if (!requiredData.ready) {
     response.status(400).json({ error: "This product needs review before it can be imported.", code: "IMPORT_DETAILS_REQUIRED", readiness: requiredData });
@@ -20419,7 +20429,7 @@ app.get("/api/admin/catalog-intelligence/price-maintenance",requireAdminAccess,r
 // Monitoring is disabled unless the operator lists authorized retailer hosts.
 const authorizedMonitorHosts=new Set(String(process.env.CATALOG_MONITOR_ALLOWED_HOSTS||"").split(",").map(host=>host.trim().toLowerCase()).filter(host=>/^[a-z0-9.-]+$/.test(host)));
 function monitorSourceAllowed(value){
-  try{const url=validateRemoteUrl(value);const resolution=resolveAdapter(url.toString());return authorizedMonitorHosts.has(url.hostname.toLowerCase())&&resolution.retailer&&resolution.page_type==="product";}catch{return false;}
+  try{const url=validateRemoteUrl(value);const resolution=resolveAdapter(url.toString());return !festivalSourceRestriction(url.toString())&&authorizedMonitorHosts.has(url.hostname.toLowerCase())&&resolution.retailer&&resolution.page_type==="product";}catch{return false;}
 }
 let monitorRunning=false;
 async function runDueCatalogMonitor(){

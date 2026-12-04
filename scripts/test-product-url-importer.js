@@ -1,3 +1,4 @@
+require("./test-festival-wisconsin-pilot");
 require("./test-master-catalog-audit");
 require("./test-savings-price-basis");
 const assert = require("assert");
@@ -282,7 +283,8 @@ async function main() {
   assert.equal(classifyUrl("https://www.aldi.us/products/dairy-eggs/milk-milk-substitutes/detail/ps/p/friendly-farms-whole-milk-one-half-gallon/"), "product");
   assert.equal(classifyUrl("https://www.aldi.us/store/aldi/products/20989941-friendly-farms-1-milk-0-5-gal"), "product");
   assert.equal(classifyUrl("https://shopwoodmans.com/store/woodmans-food-markets/storefront"), "category");
-  assert.equal(resolveAdapter("https://festivalfoods.net/specials/search/?page=2").adapter, "festival");
+  assert.equal(resolveAdapter("https://festivalfoods.net/specials/search/?page=2").retailer, null);
+  assert.equal(resolveAdapter("https://shop.festfoods.com/store/festival-foods/storefront").retailer.id, "festival");
 
   // Dairy & Eggs shares the stable dairy key, but retains specific product types.
   const dairyFormCases = [
@@ -345,15 +347,15 @@ async function main() {
   assert.equal(hyvee.fields.gtin, "0075450097010");
   assert.equal(hyvee.retailer.retailer, "hyvee");
 
-  const festival = analyzePage(fixture("festival-listing.html"), "https://cart.festivalfoods.net/dept/?page=2", [...stores, { id: 5, name: "Festival Foods Janesville", city: "Janesville", state: "WI" }], { maxProducts: 10 });
-  assert.equal(festival.url_type, "category");
-  assert.equal(festival.adapter, "festival");
-  assert.equal(festival.page_type, "category");
-  assert.equal(festival.products.length, 2);
-  assert.equal(festival.products[0].fields.sku, "64575");
-  assert.equal(festival.products[0].fields.price, 4.49);
-  assert.equal(festival.products[0].fields.sell_unit, "each");
-  assert.equal(festival.products[1].fields.raw_size_text, "16 oz");
+  // The former fixture is from Minnesota, not the Wisconsin chain.
+  const festival = analyzePage(fixture("festival-listing.html"), "https://cart.festivalfoods.net/dept/?page=2", stores, {maxProducts:10});
+  assert.equal(festival.url_type,"unsupported");
+  assert.equal(festival.products.length,0);
+  assert.equal(detectRetailer("https://cart.festivalfoods.net/view/123","Festival Foods",[{id:5,name:"Festival Foods Janesville",city:"Janesville",state:"WI"}]).store_id,null);
+  const wiFestival=analyzePage(fixture("festival-listing.html"),"https://shop.festfoods.com/store/festival-foods/collections/produce",stores,{maxProducts:10});
+  assert.equal(wiFestival.url_type,"unsupported");
+  assert.equal(wiFestival.products.length,0);
+  assert.equal(supportMatrix().find(x=>x.retailer==="festival").category,STATUS.UNAVAILABLE);
 
   const itemList = analyzePage(fixture("generic-item-list.html"), "https://grocer.example.test/category/pantry?page=3", stores, { maxProducts: 10 });
   assert.equal(itemList.products.length, 1, "Generic fallback must accept explicit Schema.org Product entries and ignore unrelated ItemList things.");

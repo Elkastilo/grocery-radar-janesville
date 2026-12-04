@@ -7,7 +7,7 @@ const RETAILERS = Object.freeze([
   { id: "aldi", label: "ALDI", domains: ["aldi.us", "shop.aldi.us"], adapter: "aldi", capabilities: { product: STATUS.PARTIAL, category: STATUS.SUPPORTED, search: STATUS.PARTIAL, pagination: STATUS.PARTIAL, store_price: STATUS.UNAVAILABLE } },
   { id: "woodmans", label: "Woodman's", domains: ["woodmans-food.com", "shopwoodmans.com"], adapter: "generic", capabilities: { product: STATUS.PARTIAL, category: STATUS.UNAVAILABLE, search: STATUS.UNAVAILABLE, pagination: STATUS.UNAVAILABLE, store_price: STATUS.UNAVAILABLE } },
   { id: "target", label: "Target", domains: ["target.com"], adapter: "generic", capabilities: { product: STATUS.PARTIAL, category: STATUS.UNAVAILABLE, search: STATUS.UNAVAILABLE, pagination: STATUS.UNAVAILABLE, store_price: STATUS.UNAVAILABLE } },
-  { id: "festival", label: "Festival Foods", domains: ["festivalfoods.net", "cart.festivalfoods.net"], adapter: "festival", capabilities: { product: STATUS.PARTIAL, category: STATUS.SUPPORTED, search: STATUS.SUPPORTED, pagination: STATUS.SUPPORTED, store_price: STATUS.UNAVAILABLE } },
+  { id: "festival", label: "Festival Foods", domains: ["festfoods.com"], adapter: "festival", capabilities: { product: STATUS.UNAVAILABLE, category: STATUS.UNAVAILABLE, search: STATUS.UNAVAILABLE, pagination: STATUS.UNAVAILABLE, store_price: STATUS.UNAVAILABLE } },
   { id: "hyvee", label: "Hy-Vee", domains: ["hy-vee.com"], adapter: "generic", capabilities: { product: STATUS.SUPPORTED, category: STATUS.UNAVAILABLE, search: STATUS.UNAVAILABLE, pagination: STATUS.UNAVAILABLE, store_price: STATUS.UNAVAILABLE } },
   { id: "kroger", label: "Pick 'n Save / Kroger", domains: ["picknsave.com", "kroger.com"], adapter: "generic", capabilities: { product: STATUS.PARTIAL, category: STATUS.UNAVAILABLE, search: STATUS.UNAVAILABLE, pagination: STATUS.UNAVAILABLE, store_price: STATUS.UNAVAILABLE } },
   { id: "sentry", label: "Daniels Sentry", domains: ["danielssentry.com", "sentryfoods.com"], adapter: "generic", capabilities: { product: STATUS.PARTIAL, category: STATUS.UNAVAILABLE, search: STATUS.UNAVAILABLE, pagination: STATUS.UNAVAILABLE, store_price: STATUS.UNAVAILABLE } },
@@ -45,6 +45,13 @@ function classifyUrl(value, retailer = retailerDefinition(value)) {
   return "unsupported";
 }
 
+function festivalSourceRestriction(value) {
+  const host = normalizedHostname(value);
+  if (host === "festivalfoods.net" || host.endsWith(".festivalfoods.net")) return "This source belongs to the Minnesota Festival Foods chain, not Wisconsin Festival Foods.";
+  if (host === "festfoods.com" || host.endsWith(".festfoods.com")) return "Wisconsin Festival Foods URL imports are disabled pending authorized catalog access. Use independently verified price observations instead.";
+  return "";
+}
+
 function resolveAdapter(value) {
   const retailer = retailerDefinition(value);
   return { retailer, adapter: retailer?.adapter || "generic", page_type: classifyUrl(value, retailer), supported: Boolean(retailer) };
@@ -54,4 +61,4 @@ function supportMatrix() {
   return RETAILERS.map(({ id, label, adapter, capabilities }) => ({ retailer: id, label, adapter, ...capabilities }));
 }
 
-module.exports = { STATUS, RETAILERS, normalizedHostname, retailerDefinition, classifyUrl, resolveAdapter, supportMatrix };
+module.exports = { STATUS, RETAILERS, normalizedHostname, retailerDefinition, classifyUrl, resolveAdapter, supportMatrix, festivalSourceRestriction };

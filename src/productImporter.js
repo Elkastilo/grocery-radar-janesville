@@ -263,6 +263,7 @@ function applyField(result, name, value, confidence, method) {
 function detectRetailer(urlInput, structuredName, stores = []) {
   const hostname = new URL(urlInput).hostname.toLowerCase().replace(/^www\./, "");
   const definition = retailerDefinition(urlInput);
+  if (hostname === "festivalfoods.net" || hostname.endsWith(".festivalfoods.net")) return { hostname, recognized:false, retailer:"", retailer_name:"Festival Foods Minnesota (unsupported)", store_id:null, adapter:"generic", capabilities:null };
   const mapping = DOMAIN_RETAILERS.find((entry) => entry.domains.some((domain) => hostname === domain || hostname.endsWith(`.${domain}`)));
   const names = [...(mapping?.names || []), text(structuredName, 120).toLowerCase()].filter(Boolean);
   const store = stores.find((candidate) => names.some((name) => {
