@@ -2,7 +2,7 @@
 
 const { parsePrice, normalizeRetailerText, normalizePackage, normalizeProductUrl, validateProductFields, detectRetailer, extractProduct } = require("./productImporter");
 const { extractWalmartCategory, parseWalmartStoreUrl, mergeWalmartStorePrices } = require("./importers/walmart");
-const { resolveAdapter } = require("./importers/registry");
+const { resolveAdapter, festivalSourceRestriction } = require("./importers/registry");
 const { extractGenericListing } = require("./importers/generic");
 const { extractFestivalListing } = require("./importers/festival");
 const { extractAldiCollection, ALDI_FULL_COLLECTION_LIMIT } = require("./importers/aldi");
@@ -366,6 +366,8 @@ function catalogClassification(fields, adapter) {
 }
 
 function extractCategory(htmlInput, pageUrl, stores = [], requestedMax = 25, options = {}) {
+  const restriction = festivalSourceRestriction(pageUrl);
+  if (restriction) return { url_type:"unsupported", source_url:pageUrl, products:[], detected_count:0, priced_count:0, warnings:[restriction], collection_coverage:{complete:false,stop_reason:"festival_source_restricted"} };
   const html = String(htmlInput || "");
   const maxProducts = Number(requestedMax) === ALDI_FULL_COLLECTION_LIMIT && resolveAdapter(pageUrl).adapter === "aldi" ? ALDI_FULL_COLLECTION_LIMIT : CATEGORY_PRODUCT_CHOICES.includes(Number(requestedMax)) ? Number(requestedMax) : 25;
   const deadline = Date.now() + CATEGORY_PARSE_TIMEOUT_MS;
@@ -447,6 +449,8 @@ function mergeWalmartStoreAnalysis(discovery, storeAnalysis, expectedStore) {
 }
 
 function analyzePage(html, pageUrl, stores = [], options = {}) {
+  const restriction = festivalSourceRestriction(pageUrl);
+  if (restriction) return {url_type:"unsupported",source_url:pageUrl,products:[],warnings:[restriction]};
   const hint = categoryUrlHint(pageUrl);
   if (hint === "category") {
     const categoryOptions = options.aldiCollection ? { aldiCollection: options.aldiCollection, aldiContext: options.aldiContext || options.aldiCollection.__aldiContext } : {};
