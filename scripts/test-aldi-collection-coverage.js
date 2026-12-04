@@ -125,6 +125,40 @@ const reply=(items,hasMore,itemIds=items.map(row=>row?.productId).filter(Boolean
  // Adapter fixture uses retailer tracking properties; assert the exact taxonomy function independently.
  for(const [name,department,product_type,expected] of taxonomyCases)assert.deepEqual(specificRetailerDepartments({name,department,product_type}),[expected]);
  const {catalogClassification}=require("../src/categoryImporter");
+ const householdRepairCases=[
+ ["Boulder Premium 2-Ply All Occasion Napkins","Paper Products","Napkins"],
+ ["Power Force Extra Strength Cleaning Eraser Pads - 2 Count","Cleaning Tools","Cleaning Erasers"],
+ ["Boulder Red Party Cups","Disposable Tableware","Cups"],
+ ["Kirkton House Vanilla Frosting Mirror House Candle","Air Care","Candles"],
+ ["Kirkton House Glowing Embers Mirror House Candle","Air Care","Candles"],
+ ["Kirkton House Merry Christmas Holiday Matches Holder","Air Care","Candle & Match Accessories"],
+ ["Kirkton House Holiday Magic Holiday Matches Holder","Air Care","Candle & Match Accessories"],
+ ["Power Force Lavender Scented Wet Mopping Cloths - 12 Refills","Cleaning Tools","Mop Pads & Refills"],
+ ["Arm & Hammer Plus OxiClean Liquid Detergent","Laundry","Liquid Detergent"],
+ ["Fabuloso Multi Purpose Cleaner Lavender","Cleaning Solutions","All-Purpose Cleaners"],
+ ["Willow Fragrance Free Flushable Wipes","Paper Products","Flushable Wipes"],
+ ["Easy Home White Cable Tie Assortment Set 5","Home Organization","Cable Management"],
+ ["Kirkton House Christmas Ornaments","Party & Seasonal","Holiday Decor"],
+ ["Easy Home Extension Cord","Home Essentials","Electrical Accessories"],
+ ["Easy Home Screwdriver Set","Tools & Hardware","Hand Tools"],
+ ["Easy Home Adhesive Hooks","Tools & Hardware","Fasteners & Hooks"],
+ ["Holiday Gift Wrap","Party & Seasonal","Gift Wrap & Bags"],
+ ["Kirkton House Throw Blanket","Home Furnishings","Blankets"],
+ ["Lint Roller","Laundry","Lint Removers"],
+ ["Finish Dishwasher Powerballs","Dishwashing","Dishwasher Pods & Tablets"],
+ ["Easy Home Meal Prep Container Set","Food Storage","Food Containers"],
+ ["Fly Swatter","Pest Control","Traps & Swatters"]
+ ];
+ for(const [name,type,cut] of householdRepairCases){
+   const row=catalogClassification({name,collection_context:"rc-all-household-essentials"},"aldi");
+   assert.equal(row.catalog_category,"household",name);
+   assert.deepEqual(row.catalog_facets,{animal:"",type,cut},name);
+ }
+ const gap=catalogClassification({name:"Unfamiliar Item Q",collection_context:"rc-all-household-essentials"},"aldi");
+ assert.equal(gap.catalog_category,"household");assert.equal(gap.catalog_facets,null);assert.ok(gap.classification_review_reason);
+ assert.equal(catalogClassification({name:"Baby Wipes",collection_context:"rc-all-household-essentials"},"aldi").catalog_category,"baby");
+ assert.equal(catalogClassification({name:"Heart To Tail Cat Litter",collection_context:"rc-all-household-essentials"},"aldi").catalog_category,"pet");
+ assert.ok(adminSource.includes("data-export-classification-gaps"));
  const householdCases=[
  ["Radiance Lemon Scented Disinfectant Wipes - 75 Count","Cleaning Solutions","Disinfectant & Cleaning Wipes"],
  ["Willow 12 Roll Soft & Strong Bath Tissue - 320 Sheets","Paper Products","Toilet Paper"],
