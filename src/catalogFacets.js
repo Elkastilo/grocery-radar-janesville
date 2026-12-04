@@ -151,6 +151,7 @@ function classifyDepartmentProduct(fields, department) {
   if(department==="prepared food"&&/\b(?:hummus|tzatziki|spinach artichoke dip|street corn dip)\b/.test(wholeTitle))return result("Dips & Spreads",/\bhummus\b/.test(wholeTitle)?"Hummus":/\btzatziki\b/.test(wholeTitle)?"Tzatziki":"Dip");
 
   const identity=petProductIdentity(fields)||babyProductIdentity(fields)||personalCareIdentity(fields)||householdProductIdentity(fields)||bakeryProductIdentity(fields)||dairyProductIdentity(fields)||snackProductIdentity(fields)||eggProductIdentity(fields);
+  if(department==="baby"&&identity?.department==="baby"&&!identity.facets.cut){const supporting=babySupportingEvidence(fields);if(supporting&&!supporting.conflict&&supporting.facets.type===identity.facets.type&&supporting.facets.cut)return supporting.facets;}
   if(identity?.department===department||(department==='personal care'&&identity?.department==='health / personal care')) return identity.facets;
   if(department==="baby"){
     const supporting=babySupportingEvidence(fields);
