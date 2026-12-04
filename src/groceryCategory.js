@@ -299,9 +299,63 @@ function householdSupportingEvidence(fields={}) {
   return {department:"household",facets:detailed.facets,source:detailed.source,conflict:conflict?"Household retailer taxonomy and description disagree; verify product type.":""};
 }
 
+// Classify merchandise, not medical indications inferred from ingredients or brands.
+function personalCareIdentity(fields={}) {
+  const name=String(fields.name||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
+  const brand=String(fields.brand||"").toLowerCase();
+  const result=(type,cut="")=>({department:"health / personal care",facets:{animal:"",type,cut}});
+  if(!name||/\b(?:dog|cat|pet|puppy|kitten|baby wipes|baby shampoo|baby lotion|baby wash|diaper cream|infant formula|diapers?|laundry|dishwasher|dishwashing|surface cleaner|cleaning wipes|disinfectant wipes|flushable wipes|facial tissues?|paper towels?|candles?|room spray|air freshener|hand soap dispenser|soap dish|toothbrush holder|shower curtain)\b/.test(name))return null;
+  if(/\b(?:make\s*up remov(?:er|ing)|cleansing towelettes|facial cleansing wipes|micellar water)\b/.test(name))return result("Skin Care",/\b(?:towelettes|wipes)\b/.test(name)?"Facial & Makeup Wipes":/\bmicellar\b/.test(name)?"Micellar Water":"Makeup Removers");
+  if(/\b(?:lip masks?|lip balms?|lip treatments?|lip scrub)\b/.test(name))return result("Skin Care","Lip Care");
+  if(/\b(?:face masks?|facial (?:sheet |sht )?masks?|sheet masks?|eye masks?|eye patches?)\b/.test(name)&&!/\b(?:respirator|disposable face mask|sleep mask)\b/.test(name))return result("Skin Care",/\beye\b/.test(name)?"Eye Masks & Patches":"Facial Masks");
+  if(/\b(?:face wash|facial cleansers?|face cleansers?|facial scrub|face scrub|exfoliating facial)\b/.test(name))return result("Skin Care",/\bscrub\b/.test(name)?"Facial Scrubs":"Facial Cleansers");
+  if(/\b(?:facial serum|face serum|skin serum|retinol serum|hyaluronic acid serum|vitamin c serum|face creams?|facial creams?|day creams?|night creams?|eye creams?|facial moisturizers?|face moisturizers?|facial toner|face toner|acne patches?|acne treatment|sunscreen|sunblock|after sun|spf \d+)\b/.test(name))return result("Skin Care",/\b(?:sunscreen|sunblock|spf \d+)\b/.test(name)?"Sun Protection":/\bafter sun\b/.test(name)?"After-Sun Care":/\bacne\b/.test(name)?"Acne Care":/\bserum\b/.test(name)?"Serums":/\btoner\b/.test(name)?"Toners":/\beye cream\b/.test(name)?"Eye Creams":"Facial Moisturizers");
+  if(/\b(?:makeup brushes?|make up brushes?|makeup sponges?|beauty blenders?|eyelash curlers?|makeup bags?|cosmetic bags?)\b/.test(name))return result("Beauty Accessories",/\bbags?\b/.test(name)?"Cosmetic Bags":/\bbrushes?\b/.test(name)?"Makeup Brushes":/\bsponges?|blenders?\b/.test(name)?"Makeup Sponges":"Beauty Tools");
+  if(/\b(?:lip kits?|lipstick|lip gloss|lip liners?|mascara|eyeliners?|eye shadow|eyeshadow|brow pencils?|brow gels?|foundation makeup|concealer|blush|bronzer|setting spray|setting powder|nail polish remover|nail polish)\b/.test(name))return result("Cosmetics",/\blip\b|lipstick/.test(name)?"Lip Makeup":/\b(?:mascara|eyeliners?|eye shadow|eyeshadow|brow)\b/.test(name)?"Eye Makeup":/\bnail polish remover\b/.test(name)?"Nail Polish Removers":/\bnail polish\b/.test(name)?"Nail Polish":"Face Makeup");
+  if(/\b(?:hair dryers?|hair straighteners?|flat irons?|curling irons?|hair brushes?|hairbrushes?|hair combs?|hair clips?|hair ties?|scrunchies?|headbands?)\b/.test(name))return result("Hair Accessories",/\b(?:dryers?|irons?|straighteners?)\b/.test(name)?"Styling Appliances":/\b(?:brushes?|hairbrushes?|combs?)\b/.test(name)?"Brushes & Combs":"Hair Accessories");
+  if(/\b(?:shampoo|conditioners?|hair masks?|hair serum|hair oil|hair spray|hairspray|hair gel|hair mousse|hair dye|hair color)\b/.test(name))return result("Hair Care",/\b(?:shampoo and conditioner|shampoo & conditioner|2 in 1 shampoo)\b/.test(name)?"Shampoo & Conditioner":/\bdry shampoo\b/.test(name)?"Dry Shampoo":/\bshampoo\b/.test(name)?"Shampoo":/\bconditioner\b/.test(name)?"Conditioner":/\b(?:hair dye|hair color)\b/.test(name)?"Hair Color":/\b(?:spray|gel|mousse)\b/.test(name)?"Styling Products":"Hair Treatments");
+  if(/\b(?:toothbrush(?:es)?|toothpaste|mouthwash|mouth rinse|dental floss|floss picks?|denture adhesive|denture cleanser|teeth whitening strips?|water flosser)\b/.test(name))return result("Oral Care",/\btoothpaste\b/.test(name)?"Toothpaste":/\b(?:mouthwash|mouth rinse)\b/.test(name)?"Mouthwash":/\b(?:floss|flosser)\b/.test(name)?"Floss & Interdental Care":/\bdenture\b/.test(name)?"Denture Care":/\bwhitening\b/.test(name)?"Teeth Whitening":/\b(?:replacement heads?|brush heads?)\b/.test(name)?"Replacement Brush Heads":/\b(?:electric|powered)\b/.test(name)?"Electric Toothbrushes":"Manual Toothbrushes");
+  if(/\b(?:razors?|razor blades?|shaving cream|shave gel|shaving gel|aftershave|after shave|beard oil|beard trimmer|hair removal cream|wax strips?)\b/.test(name))return result("Shaving & Hair Removal",/\b(?:refills?|cartridges?|razor blades?)\b/.test(name)?"Replacement Blades":/\b(?:electric|trimmer)\b/.test(name)?"Electric Shavers & Trimmers":/\brazors?\b/.test(name)?"Razors":/\b(?:shaving cream|shave gel|shaving gel)\b/.test(name)?"Shaving Cream & Gel":/\b(?:aftershave|after shave|beard oil)\b/.test(name)?"Aftershave & Beard Care":"Hair Removal");
+  if(/\b(?:deodorants?|antiperspirants?)\b/.test(name))return result("Deodorant",/\b(?:spray|aerosol)\b/.test(name)?"Spray":/\broll on\b/.test(name)?"Roll-On":/\bstick\b/.test(name)?"Stick":/\bgel\b/.test(name)?"Gel":"");
+  if(/\b(?:body wash|shower gel|bar soap|hand soap|bath bombs?|bubble bath|bath salts?|body scrubs?|body lotions?|body butter|hand cream|foot cream|hand sanitizer|body oil|bath sponges?|loofahs?)\b/.test(name))return result("Bath & Body",/\bhand sanitizer\b/.test(name)?"Hand Sanitizer":/\bhand soap\b/.test(name)?"Hand Soap":/\bbar soap\b/.test(name)?"Bar Soap":/\b(?:body wash|shower gel)\b/.test(name)?"Body Wash":/\b(?:bath bombs?|bubble bath|bath salts?)\b/.test(name)?"Bath Treatments":/\b(?:body scrubs?)\b/.test(name)?"Body Scrubs":/\b(?:loofahs?|bath sponges?)\b/.test(name)?"Bath Accessories":/\b(?:hand cream|foot cream)\b/.test(name)?"Hand & Foot Care":"Body Moisturizers");
+  if(/\b(?:tampons?|menstrual cups?|menstrual discs?|panty liners?|pantyliners?|sanitary pads?|menstrual pads?|period pads?|feminine wipes|feminine wash)\b/.test(name))return result("Feminine Care",/\btampons?\b/.test(name)?"Tampons":/\b(?:panty liners?|pantyliners?)\b/.test(name)?"Liners":/\bcups?\b/.test(name)?"Menstrual Cups":/\bdiscs?\b/.test(name)?"Menstrual Discs":/\b(?:wipes|wash)\b/.test(name)?"Intimate Hygiene":"Pads");
+  if(/\b(?:incontinence pads?|incontinence underwear|adult diapers?|bladder control pads?)\b/.test(name))return result("Incontinence Care",/\b(?:underwear|diapers?)\b/.test(name)?"Protective Underwear":"Pads & Liners");
+  if(/\b(?:bandages?|first aid kits?|gauze pads?|medical tape|antiseptic wipes|hydrogen peroxide|rubbing alcohol|antibiotic ointment|burn cream)\b/.test(name))return result("First Aid",/\bbandages?\b/.test(name)?"Bandages":/\b(?:gauze|medical tape)\b/.test(name)?"Dressings & Tape":/\bkits?\b/.test(name)?"First Aid Kits":/\b(?:ointment|burn cream)\b/.test(name)?"Topical First Aid":"Antiseptics");
+  if(/\b(?:pain relievers?|fever reducers?|ibuprofen|acetaminophen|naproxen|aspirin|pain relief patches?|pain relief cream)\b/.test(name))return result("Pain & Fever Relief",/\b(?:patches?|cream|gel|rub)\b/.test(name)?"Topical Pain Relief":/\b(?:childrens|children|kids|infants)\b/.test(name)?"Children's Pain Relief":"Pain Relievers");
+  if(/\b(?:cough drops?|cough syrup|cough medicine|cold medicine|cold relief|flu relief|allergy relief|antihistamine|nasal spray|decongestant|saline nasal|throat lozenges?)\b/.test(name))return result("Cold, Flu & Allergy",/\b(?:cough drops?|lozenges?)\b/.test(name)?"Throat Lozenges":/\b(?:nasal spray|saline nasal)\b/.test(name)?"Nasal Care":/\b(?:allergy|antihistamine)\b/.test(name)?"Allergy Relief":/\bcough\b/.test(name)?"Cough Relief":"Cold & Flu Relief");
+  if(/\b(?:antacids?|acid reducer|heartburn relief|laxatives?|stool softener|anti diarrhea|antidiarrheal|gas relief|digestive enzymes?)\b/.test(name))return result("Digestive Health",/\b(?:antacids?|acid reducer|heartburn)\b/.test(name)?"Heartburn Relief":/\b(?:laxatives?|stool softener)\b/.test(name)?"Constipation Relief":/\b(?:anti diarrhea|antidiarrheal)\b/.test(name)?"Diarrhea Relief":/\bgas relief\b/.test(name)?"Gas Relief":"Digestive Supplements");
+  if(/\b(?:sleep aid|melatonin)\b/.test(name))return result("Sleep Support",/\bmelatonin\b/.test(name)?"Melatonin":"Sleep Aids");
+  if(/\b(?:multivitamins?|gummy vitamins?|vitamin [a-k](?:\d+)?|dietary supplements?|fish oil capsules?|omega 3 supplements?|probiotics?|magnesium supplements?|calcium supplements?|iron supplements?)\b/.test(name)||(/\bwelby\b/.test(name+" "+brand)&&/\b(?:elderberry gummy|fish oil|magnesium|calcium|zinc|biotin|vitamin gummies)\b/.test(name)))return result("Vitamins & Supplements",/\b(?:childrens|children|kids)\b/.test(name)?"Children's Vitamins":/\bmultivitamins?\b/.test(name)?"Multivitamins":/\bprobiotics?\b/.test(name)?"Probiotics":/\b(?:fish oil|omega 3)\b/.test(name)?"Omega & Fish Oil":/\b(?:magnesium|calcium|iron|zinc)\b/.test(name)?"Minerals":/\bvitamin [a-k](?:\d+)?\b/.test(name)?"Individual Vitamins":"Supplements");
+  if(/\b(?:protein powder|whey protein powder|creatine supplement|creatine powder|collagen peptides|pre workout supplement)\b/.test(name))return result("Sports Nutrition",/\bprotein\b/.test(name)?"Protein Powder":/\bcollagen\b/.test(name)?"Collagen":"Performance Supplements");
+  if(/\b(?:thermometers?|blood pressure monitors?|pulse oximeters?|heating pads?|ice packs?|medical compression socks?|pill organizers?|pregnancy tests?|ovulation tests?)\b/.test(name))return result("Health Devices & Supplies",/\b(?:thermometers?|monitors?|oximeters?)\b/.test(name)?"Monitoring Devices":/\b(?:heating pads?|ice packs?)\b/.test(name)?"Hot & Cold Therapy":/\btests?\b/.test(name)?"Home Tests":/\bpill organizers?\b/.test(name)?"Pill Organizers":"Support Supplies");
+  if(/\b(?:cotton swabs?|cotton balls?|cotton rounds?|nail clippers?|nail files?|tweezers?|manicure sets?|pedicure sets?|sleep masks?)\b/.test(name))return result("Personal Accessories",/\bcotton\b/.test(name)?"Cotton Products":/\b(?:nail|manicure|pedicure)\b/.test(name)?"Nail Tools":/\bsleep masks?\b/.test(name)?"Sleep Masks":"Grooming Tools");
+  return null;
+}
+function personalCareEvidence(fields={}) {
+  const norm=v=>String(v||"").toLowerCase().replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
+  const labels=[fields.product_type,fields.subcategory,...String(fields.category||"").split(/\s*[>›|]\s*/)].map(norm).filter(Boolean);
+  const broad={"oral hygiene":"Oral Care","oral care":"Oral Care","hair care":"Hair Care","skin care":"Skin Care","body care":"Bath & Body","shaving":"Shaving & Hair Removal","cold, flu & allergy":"Cold, Flu & Allergy","vitamins & supplements":"Vitamins & Supplements","first aid":"First Aid","feminine care":"Feminine Care"};
+  const candidates=[];
+  // Exact label only; do not treat arbitrary descriptions as product names.
+  for(const label of labels){
+    const type=broad[label];
+    if(type)candidates.push({animal:"",type,cut:""});
+    else if(/^(?:toothpaste|mouthwash|shampoo|conditioner|body wash|hand soap|razors?|pain relievers?|fever reducers?|allergy relief|facial cleansers?|makeup removers?|tampons?|multivitamins?|protein powder|vitamin gummies|bandages?|antacids?|nasal spray)$/.test(label)){
+      const x=personalCareIdentity({name:label});if(x)candidates.push(x.facets);
+    }
+  }
+  const intro=norm(fields.retailer_description).split(/[.!?;]/)[0].match(/^(?:this (?:product|item) is|these are|this is|a package of|a box of)\s+(?:an?\s+)?(.+)$/);
+  if(intro&&!/\b(?:made with|ingredients include|may contain|pairs with|scented like|flavored like)\b/.test(intro[1])){
+    const x=personalCareIdentity({name:intro[1]});if(x)candidates.push(x.facets);
+  }
+  if(!candidates.length)return null;
+  const facets=candidates.find(x=>x.cut)||candidates[0];
+  return {department:"health / personal care",facets,conflict:candidates.some(x=>x.type!==facets.type||(x.cut&&facets.cut&&x.cut!==facets.cut))?"Personal care retailer evidence disagrees; verify product type.":""};
+}
+
 function inferGroceryCategory(value) {
   const name = String(value || "").normalize("NFKC").toLowerCase().replace(/[’']/g, "").replace(/[-–—]/g, " ");
-  const eggIdentity = petProductIdentity({name}) || householdProductIdentity({name}) || bakeryProductIdentity({name}) || dairyProductIdentity({name}) || eggProductIdentity({name});
+  const eggIdentity = petProductIdentity({name}) || personalCareIdentity({name}) || householdProductIdentity({name}) || bakeryProductIdentity({name}) || dairyProductIdentity({name}) || eggProductIdentity({name});
   if (eggIdentity) return eggIdentity.department;
   // Recognize the sold product rather than an ingredient or flavor.
   if (/\b(?:dog|cat|puppy|kitten)\s+(?:food|treats?|litter|kibble|biscuits?)\b|\bcat litter\b/.test(name)) return "pet";
@@ -331,4 +385,4 @@ function inferIntakeCategory(name) {
   return "other";
 }
 
-module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity, householdSupportingEvidence };
+module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity, householdSupportingEvidence, personalCareIdentity, personalCareEvidence };
