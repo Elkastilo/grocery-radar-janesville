@@ -9,7 +9,7 @@ const { extractAldiCollection, ALDI_FULL_COLLECTION_LIMIT } = require("./importe
 const { suggestCatalogFacets } = require("./catalogFacets");
 const { identifyForm, descriptionForm, validateProductForm } = require("./productFormValidation");
 const { CATEGORIES } = require("./validation");
-const { inferGroceryCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity, householdSupportingEvidence } = require("./groceryCategory");
+const { inferGroceryCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity, householdSupportingEvidence, personalCareIdentity, personalCareEvidence } = require("./groceryCategory");
 
 const MAX_CATEGORY_PRODUCTS = 50;
 const CATEGORY_PRODUCT_CHOICES = Object.freeze([10, 25, 50]);
@@ -257,6 +257,8 @@ function classificationEvidence(fields={},adapter) {
   const collection=String(fields.collection_context||"").toLowerCase();
   const petIdentity=petProductIdentity(fields);
   if(petIdentity?.facets?.type)return {department:"pet",source:"pet_product_identity",conflict:specificRetailerDepartments(fields).some(t=>t!=="pet")?"Pet product identity and retailer product type disagree.":""};
+  const personal=personalCareIdentity(fields), personalEvidence=personalCareEvidence(fields);
+  if(personal){const f=personal.facets,e=personalEvidence?.facets;return {department:personal.department,source:"personal_care_identity",conflict:personalEvidence?.conflict||((e&&(e.type!==f.type||(e.cut&&f.cut&&e.cut!==f.cut)))||specificRetailerDepartments(fields).some(t=>t!==personal.department)?"Personal care title and retailer evidence disagree; verify product.":"")};}
   const householdIdentity=householdProductIdentity(fields);
   const householdEvidence=householdSupportingEvidence(fields);
   if(householdIdentity?.facets?.type){
@@ -294,6 +296,7 @@ function classificationEvidence(fields={},adapter) {
     if(titleInference&&titleInference!=="household")return {department:titleInference,source:"conflicting_household_evidence",conflict:"Product name and household retailer evidence disagree; verify product."};
     if(!types.some(t=>t!=="household"))return {department:"household",source:householdEvidence.source,conflict:householdEvidence.conflict||(!householdEvidence.facets.cut?"Household product type is broad; verify the specific product form.":"")};
   }
+  if(personalEvidence){const inferred=inferGroceryCategory(fields.name);if(inferred&&inferred!=="health / personal care")return {department:inferred,source:"conflicting_personal_care_evidence",conflict:"Personal care evidence and title disagree; verify product."};if(!types.some(t=>t!==personalEvidence.department))return {department:personalEvidence.department,source:"personal_care_supporting_evidence",conflict:personalEvidence.conflict||(!personalEvidence.facets.cut?"Personal care product type is broad; verify the specific product.":"")};}
   if(types.length===1)return {department:types[0],source:"retailer_product_type"};
   if(types.length>1)return {department:"",source:"conflicting_retailer_types",conflict:"Retailer product types disagree."};
   return null;
@@ -311,6 +314,7 @@ function importedProductCategory(fields = {}, adapter) {
   if (inferred) return inferred;
   // Preserve the known department for unidentified items in the dedicated household collection.
   // This is not evidence of a specific product type; unknown types still require review.
+  if(adapter==="aldi"&&/^rc-all-personal-care\/?$/i.test(String(fields.collection_context||"")))return "health / personal care";
   if(adapter==="aldi"&&/^rc-all-household-essentials\/?$/i.test(String(fields.collection_context||"")))return "household";
   // ALDI can supply a broad product type while naming the cut in the title.
   const meatCut = /\b(?:steaks?|ground beef|(?:bottom round|top round|eye of round|sirloin(?: tip)?|chuck|rump|ribeye|prime rib) roasts?)\b/i;
@@ -330,9 +334,11 @@ function catalogClassification(fields, adapter) {
   const evidence=classificationEvidence(fields,adapter);
   const householdEvidence=householdSupportingEvidence(fields);
   const householdConflict=householdEvidence&&(householdEvidence.conflict||(category!=="household"?"Household retailer evidence conflicts with the inferred department; verify product.":""));
+  const personalEvidence=personalCareEvidence(fields);
+  const personalConflict=personalEvidence&&(personalEvidence.conflict||(!["health / personal care","personal care"].includes(category)?"Personal care evidence conflicts with inferred department; verify product.":""));
   const validation=validateProductForm(fields,category,catalog_facets,{dedicatedFrozen:adapter==="aldi"&&isAldiFrozenCollection(fields.collection_context)});
   if(!catalog_facets?.type&&validation.form?.department===category)catalog_facets=validation.form.facets;
-  return { ...fields, catalog_category: category, catalog_facets, meat_classification: category === "meat" ? catalog_facets : null, classification_source:evidence?.source || "department_or_name_inference", classification_review_reason:evidence?.conflict || householdConflict || validation.reason || (!catalog_facets?.type || category==="other" ? "Unrecognized product type; review retailer evidence." : category==="pet" && /^(?:Dog|Cat|Pet) Food$/.test(catalog_facets.type) && !catalog_facets.cut ? "Pet food form is not established; confirm dry, wet, fresh or topper from retailer evidence." : ""), classification_validation:validation.reason?"conflicting":validation.form?"corroborated":"limited_evidence" };
+  return { ...fields, catalog_category: category, catalog_facets, meat_classification: category === "meat" ? catalog_facets : null, classification_source:evidence?.source || "department_or_name_inference", classification_review_reason:evidence?.conflict || householdConflict || personalConflict || validation.reason || (!catalog_facets?.type || category==="other" ? "Unrecognized product type; review retailer evidence." : category==="pet" && /^(?:Dog|Cat|Pet) Food$/.test(catalog_facets.type) && !catalog_facets.cut ? "Pet food form is not established; confirm dry, wet, fresh or topper from retailer evidence." : ""), classification_validation:validation.reason?"conflicting":validation.form?"corroborated":"limited_evidence" };
 }
 
 function extractCategory(htmlInput, pageUrl, stores = [], requestedMax = 25, options = {}) {
