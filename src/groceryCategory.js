@@ -385,9 +385,64 @@ function personalCareEvidence(fields={}) {
   return {department:"health / personal care",facets,conflict:candidates.some(x=>x.type!==facets.type||(x.cut&&facets.cut&&x.cut!==facets.cut))?"Personal care retailer evidence disagrees; verify product type.":""};
 }
 
+// Require a baby-specific sold form or corroborating brand/taxonomy, not the word baby alone.
+function babyProductIdentity(fields={}) {
+  const norm=v=>String(v||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[’']/g,"").replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
+  const name=norm(fields.name),brand=norm(fields.brand);
+  const labels=[fields.product_type,fields.subcategory,...String(fields.category||"").split(/\s*[>›|]\s*/)].map(norm);
+  const babyBrand=/\blittle journey\b/.test(name+" "+brand);
+  const explicit=/\b(?:baby|babies|infant|infants|toddler|toddlers|newborn)\b/.test(name);
+  const trusted=babyBrand||explicit||labels.some(v=>/^(?:baby food(?: & drinks)?|baby bath|baby toys|baby health care|infant formula|baby snacks|toddler snacks|diapers & wipes)$/.test(v));
+  const result=(type,cut="")=>({department:"baby",facets:{animal:"",type,cut}});
+  if(!name||/\b(?:adult diapers?|adult incontinence|dog diapers?|cat diapers?|pet diapers?|diaper bags? for dolls|doll diapers?|baby doll|baby spinach|baby carrots?|baby potatoes?|baby corn|baby bella|baby back ribs|baby arugula|baby kale|baby greens|baby broccoli|baby bok choy|baby swiss|baby oil infused)\b/.test(name))return null;
+  if(/\b(?:diaper rash|nappy rash)\b/.test(name))return result("Baby Health Care","Diaper Rash Care");
+  if(trusted&&/\beczema\b/.test(name)&&/\b(?:cream|lotion|ointment|balm|therapy)\b/.test(name))return result("Baby Health Care","Eczema Care");
+  if(/\b(?:diaper bags?|changing bags?|changing pads?|changing mats?|diaper pails?|diaper disposal bags?|diaper caddies?|wipes warmers?)\b/.test(name))return result("Changing Accessories",/\b(?:bags?)\b/.test(name)?"Diaper Bags & Disposal":/\bpails?\b/.test(name)?"Diaper Pails":/\b(?:pads?|mats?)\b/.test(name)?"Changing Pads":/\bwarmers?\b/.test(name)?"Wipes Warmers":"Changing Organizers");
+  if(/\b(?:swim diapers?|swim nappies)\b/.test(name))return result("Diapers & Wipes","Swim Diapers");
+  if(/\b(?:training pants|potty training pants|pull ups)\b/.test(name)&&!/\b(?:adult|exercise|workout)\b/.test(name))return result("Diapers & Wipes","Training Pants");
+  if(/\b(?:diapers?|nappies)\b/.test(name)&&!/\b(?:rash|cream|ointment|bags?|pails?|liners?|covers?)\b/.test(name))return result("Diapers & Wipes",/\b(?:cloth|reusable)\b/.test(name)?"Cloth Diapers":"Diapers");
+  if(/\b(?:baby wipes?|diaper wipes?|nappy wipes?)\b/.test(name)||(babyBrand&&/\bwipes?\b/.test(name)))return result("Diapers & Wipes","Wipes");
+  if(/\b(?:infant formula|baby formula|toddler formula|toddler nutritional drink)\b/.test(name)||(babyBrand&&/\bformula\b/.test(name)&&!/\b(?:wash|shampoo|cream|lotion|wipes)\b/.test(name))){
+    const toddler=/\btoddler\b/.test(name);
+    return result(toddler?"Toddler Nutrition":"Infant Formula",/\b(?:ready to feed|ready to use)\b/.test(name)?"Ready to Feed":/\b(?:liquid concentrate|concentrated liquid)\b/.test(name)?"Liquid Concentrate":/\b(?:powder|powdered)\b/.test(name)?"Powder": "");
+  }
+  if(trusted&&/\b(?:baby food|puree|pureed|purée|pouches?|baby cereal|infant cereal|toddler meals?)\b/.test(name)&&!/\b(?:empty pouches?|pouch holders?|reusable pouches?|feeding spoons?|snack pouches? holders?)\b/.test(name)){
+    if(/\b(?:cereal)\b/.test(name))return result("Baby Food","Baby Cereal");
+    if(/\b(?:toddler meals?|baby meals?)\b/.test(name))return result("Baby Food","Baby & Toddler Meals");
+    return result("Baby Food",/\bpouches?\b/.test(name)?"Puree Pouches":/\b(?:jars?|jarred)\b/.test(name)?"Jarred Baby Food":/\bpuree\b/.test(name)?"Purees":"");
+  }
+  if(trusted&&/\b(?:puffs?|yogurt bites?|yogurt melts?|little munchers|teething biscuits?|teething wafers?|snacks?|rice rusks?)\b/.test(name)&&!/\b(?:snack cups?|snack containers?|toys?|holders?)\b/.test(name))return result("Baby & Toddler Snacks",/\b(?:yogurt bites?|yogurt melts?)\b/.test(name)?"Yogurt Bites":/\bpuffs?\b/.test(name)?"Puffs":/\b(?:teething biscuits?|teething wafers?|rice rusks?)\b/.test(name)?"Teething Snacks":/\blittle munchers\b/.test(name)?"Corn Snacks":"");
+  if(/\bnursery water\b/.test(name)||(trusted&&/\b(?:baby juice|toddler juice|baby water)\b/.test(name)))return result("Baby Drinks",/\bwater\b/.test(name)?"Nursery Water":"Juice");
+  if(trusted&&/\b(?:baby wash|body wash|baby shampoo|shampoo|bubble bath|baby soap|baby lotion|lotion|baby oil|baby powder|baby cream|baby balm)\b/.test(name)&&!/\b(?:laundry|dishwashing)\b/.test(name))return result("Baby Bath & Skin Care",/\b(?:wash|shampoo)\b/.test(name)&&/\b(?:2 in 1|head to toe|wash & shampoo|wash and shampoo)\b/.test(name)?"Wash & Shampoo":/\bshampoo\b/.test(name)?"Shampoo":/\b(?:wash|soap|bubble bath)\b/.test(name)?"Baby Wash & Soap":/\b(?:lotion|cream|balm)\b/.test(name)?"Baby Moisturizers":/\boil\b/.test(name)?"Baby Oil":"Baby Powder");
+  if(/\b(?:baby bathtubs?|infant tubs?|baby bath seats?|baby bath towels?|hooded baby towels?|baby washcloths?)\b/.test(name))return result("Baby Bath Accessories",/\b(?:towels?|washcloths?)\b/.test(name)?"Bath Linens":"Tubs & Seats");
+  if(trusted&&/\b(?:nasal aspirators?|baby thermometers?|infant thermometers?|baby nail clippers?|baby grooming kits?|baby toothbrushes?|infant toothbrushes?|baby sunscreen|infant sunscreen|infant pain relievers?|infant acetaminophen|infant vitamin d drops|baby vitamin d drops)\b/.test(name))return result("Baby Health Care",/\baspirators?\b/.test(name)?"Nasal Care":/\bthermometers?\b/.test(name)?"Thermometers":/\b(?:grooming|nail)\b/.test(name)?"Grooming":/\btoothbrushes?\b/.test(name)?"Oral Care":/\bsunscreen\b/.test(name)?"Sun Care":/\bvitamin\b/.test(name)?"Infant Vitamins":"Infant Pain Relief");
+  if(/\b(?:pacifiers?|soothers?)\b/.test(name)&&!/\b(?:dog|cat|pet)\b/.test(name))return result("Feeding & Soothing","Pacifiers");
+  if(/\b(?:baby bottles?|infant bottles?|feeding bottles?|bottle nipples?|bottle brushes?|bottle sterilizers?|bottle warmers?|sippy cups?|toddler cups?|baby feeding sets?|baby spoons?|baby bibs?|burp cloths?|breast pumps?|breast milk storage bags?|nursing pads?)\b/.test(name))return result("Feeding & Soothing",/\b(?:breast pumps?|breast milk|nursing pads?)\b/.test(name)?"Nursing Supplies":/\b(?:nipples?|brushes?|sterilizers?|warmers?)\b/.test(name)?"Bottle Accessories":/\bbottles?\b/.test(name)?"Bottles":/\bcups?\b/.test(name)?"Training Cups":/\b(?:bibs?|burp cloths?)\b/.test(name)?"Bibs & Burp Cloths":"Feeding Utensils");
+  if(trusted&&/\b(?:teethers?|teething toys?|rattles?|sensory toys?|stacking toys?|baby toys?|infant toys?|baby plush|baby plushies?|soft baby books?)\b/.test(name))return result("Baby Toys",/\bteeth(?:ers?|ing)\b/.test(name)?"Teethers":/\brattles?\b/.test(name)?"Rattles":/\bbooks?\b/.test(name)?"Soft Books":/\b(?:sensory|stacking)\b/.test(name)?"Developmental Toys":"Soft Toys");
+  if(/\b(?:activity gyms?|play gyms?|tummy time mats?|baby play mats?|infant play mats?|baby bouncers?|baby walkers?|baby swings?|baby activity centers?|infant activity centers?)\b/.test(name))return result("Activity & Play",/\b(?:gyms?|mats?)\b/.test(name)?"Play Mats & Gyms":/\b(?:walkers?|bouncers?|swings?)\b/.test(name)?"Activity Equipment":"Activity Centers");
+  if(/\b(?:baby blankets?|infant blankets?|swaddle blankets?|swaddles?|baby sleep sacks?|infant sleep sacks?|crib sheets?|baby fitted sheets?)\b/.test(name))return result("Nursery & Sleep",/\b(?:swaddles?|swaddle|sleep sacks?)\b/.test(name)?"Swaddles & Sleep Sacks":/\bsheets?\b/.test(name)?"Crib Sheets":"Blankets");
+  if(/\b(?:baby gates?|baby monitors?|outlet covers? for babies|childproof locks?|baby safety locks?|baby carriers?|infant carriers?|strollers?|infant car seats?|baby car seats?|high chairs?)\b/.test(name))return result("Baby Gear & Safety",/\b(?:gates?|locks?|covers?|monitors?)\b/.test(name)?"Safety & Monitoring":/\bhigh chairs?\b/.test(name)?"High Chairs":/\bcar seats?\b/.test(name)?"Car Seats":/\bstrollers?\b/.test(name)?"Strollers":"Carriers");
+  if(trusted&&/\b(?:onesies|bodysuits?|baby pajamas?|baby socks?|baby booties?|baby clothing|baby outfits?)\b/.test(name))return result("Baby Clothing",/\b(?:socks?|booties?)\b/.test(name)?"Socks & Booties":/\bpajamas?\b/.test(name)?"Sleepwear":"Clothing");
+  return null;
+}
+function babySupportingEvidence(fields={}) {
+  const norm=v=>String(v||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
+  const labels=[fields.product_type,fields.subcategory,...String(fields.category||"").split(/\s*[>›|]\s*/)].map(norm);
+  const broad={"baby health care":"Baby Health Care","baby bath":"Baby Bath & Skin Care","diapers & wipes":"Diapers & Wipes","baby food":"Baby Food","infant formula":"Infant Formula","baby toys":"Baby Toys","baby activity":"Activity & Play","baby feeding supplies":"Feeding & Soothing"};
+  const exact={"baby wipes":["Diapers & Wipes","Wipes"],"diapers":["Diapers & Wipes","Diapers"],"training pants":["Diapers & Wipes","Training Pants"],"baby food purees":["Baby Food","Purees"],"baby food pouches":["Baby Food","Puree Pouches"],"baby cereal":["Baby Food","Baby Cereal"],"baby puffs":["Baby & Toddler Snacks","Puffs"],"baby yogurt bites":["Baby & Toddler Snacks","Yogurt Bites"],"baby shampoo":["Baby Bath & Skin Care","Shampoo"],"baby wash":["Baby Bath & Skin Care","Baby Wash & Soap"],"baby lotion":["Baby Bath & Skin Care","Baby Moisturizers"],"diaper rash cream":["Baby Health Care","Diaper Rash Care"],"diaper rash ointment":["Baby Health Care","Diaper Rash Care"],"nursery water":["Baby Drinks","Nursery Water"],"baby bottles":["Feeding & Soothing","Bottles"],"pacifiers":["Feeding & Soothing","Pacifiers"]};
+  const candidates=[];
+  for(const label of labels){if(exact[label])candidates.push({animal:"",type:exact[label][0],cut:exact[label][1]});else if(broad[label])candidates.push({animal:"",type:broad[label],cut:""});}
+  const intro=norm(fields.retailer_description).split(/[.!?;]/)[0].match(/^(?:this (?:product|item) is|these are|this is|a package of|a box of)\s+(?:an?\s+)?(.+)$/);
+  if(intro&&!/\b(?:made with|ingredients include|may contain|pairs with|scented like|flavored like)\b/.test(intro[1])){const x=babyProductIdentity({name:intro[1]});if(x)candidates.push(x.facets);}
+  if(!candidates.length)return null;
+  const facets=candidates.find(x=>x.cut)||candidates[0];
+  const compatible=(a,b)=>a.type===b.type&&(!a.cut||!b.cut||a.cut===b.cut||(a.type==="Baby Food"&&[a.cut,b.cut].includes("Purees")&&[a.cut,b.cut].includes("Puree Pouches")));
+  return {department:"baby",facets,conflict:candidates.some(x=>!compatible(x,facets))?"Baby retailer evidence disagrees; verify product type.":""};
+}
+
 function inferGroceryCategory(value) {
   const name = String(value || "").normalize("NFKC").toLowerCase().replace(/[’']/g, "").replace(/[-–—]/g, " ");
-  const eggIdentity = petProductIdentity({name}) || personalCareIdentity({name}) || householdProductIdentity({name}) || bakeryProductIdentity({name}) || dairyProductIdentity({name}) || eggProductIdentity({name});
+  const eggIdentity = babyProductIdentity({name}) || petProductIdentity({name}) || personalCareIdentity({name}) || householdProductIdentity({name}) || bakeryProductIdentity({name}) || dairyProductIdentity({name}) || eggProductIdentity({name});
   if (eggIdentity) return eggIdentity.department;
   // Recognize the sold product rather than an ingredient or flavor.
   if (/\b(?:dog|cat|puppy|kitten)\s+(?:food|treats?|litter|kibble|biscuits?)\b|\bcat litter\b/.test(name)) return "pet";
@@ -417,4 +472,4 @@ function inferIntakeCategory(name) {
   return "other";
 }
 
-module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity, householdSupportingEvidence, personalCareIdentity, personalCareEvidence };
+module.exports = { inferGroceryCategory, inferIntakeCategory, frozenDessertType, isAldiFrozenCollection, snackProductIdentity, eggProductIdentity, dairyProductIdentity, petProductIdentity, bakeryProductIdentity, householdProductIdentity, householdSupportingEvidence, personalCareIdentity, personalCareEvidence, babyProductIdentity, babySupportingEvidence };
