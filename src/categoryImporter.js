@@ -258,7 +258,7 @@ function classificationEvidence(fields={},adapter) {
   const petIdentity=petProductIdentity(fields);
   if(petIdentity?.facets?.type)return {department:"pet",source:"pet_product_identity",conflict:specificRetailerDepartments(fields).some(t=>t!=="pet")?"Pet product identity and retailer product type disagree.":""};
   const personal=personalCareIdentity(fields), personalEvidence=personalCareEvidence(fields);
-  if(personal){const f=personal.facets,e=personalEvidence?.facets;return {department:personal.department,source:"personal_care_identity",conflict:personalEvidence?.conflict||((e&&(e.type!==f.type||(e.cut&&f.cut&&e.cut!==f.cut)))||specificRetailerDepartments(fields).some(t=>t!==personal.department)?"Personal care title and retailer evidence disagree; verify product.":"")};}
+  if(personal){const f=personal.facets,e=personalEvidence?.facets;const compatibleSet=f.type==="Beauty Gift Sets"&&e?.type==="Bath & Body"&&/\b(?:gift set|soap.*lotion.*set|hand wash.*lotion.*set)\b/i.test(fields.name||"")&&(!e.cut||(f.cut==="Hand Care Sets"&&e.cut==="Hand & Foot Care"));return {department:personal.department,source:"personal_care_identity",conflict:personalEvidence?.conflict||((e&&!compatibleSet&&(e.type!==f.type||(e.cut&&f.cut&&e.cut!==f.cut)))||specificRetailerDepartments(fields).some(t=>t!==personal.department)?"Personal care title and retailer evidence disagree; verify product.":"")};}
   const householdIdentity=householdProductIdentity(fields);
   const householdEvidence=householdSupportingEvidence(fields);
   if(householdIdentity?.facets?.type){
@@ -326,6 +326,20 @@ function importedProductCategory(fields = {}, adapter) {
   return inferGroceryCategory(fields.product_type || fields.subcategory || fields.category) || "other";
 }
 
+// A source URL slug is not authoritative, but an explicit conflicting brand
+// is a reason to verify identity, never a reason to rewrite a product.
+function personalCareSourceConflict(fields,adapter,category,facets){
+  if(adapter!=="aldi"||category!=="health / personal care")return "";
+  const name=String(fields.name||"").toLowerCase(),brand=String(fields.brand||"").toLowerCase().trim();
+  const slug=String(fields.product_url||"").match(/^https:\/\/(?:www\.)?aldi\.us\/store\/aldi\/products\/\d+-([^/?#]+)/i)?.[1]?.toLowerCase()||"";
+  const known=[["old spice","old-spice"],["secret","secret"],["lacura","lacura"],["my beauty spot","my-beauty-spot"]];
+  const titleBrand=known.find(([label])=>name.startsWith(label+" "));
+  const urlBrand=known.find(([,prefix])=>slug.startsWith(prefix+"-"));
+  if(titleBrand&&((brand&&known.some(([label])=>label===brand)&&brand!==titleBrand[0])||(urlBrand&&urlBrand[0]!==titleBrand[0])))return "Product title, brand or source URL disagree; verify the exact item before approval.";
+  if(facets?.type==="Deodorant"&&!facets.cut)return "Deodorant form is not established; verify stick, spray, roll-on or gel.";
+  return "";
+}
+
 function catalogClassification(fields, adapter) {
   const category = importedProductCategory(fields, adapter);
   const retailerPath = String(fields.category || "").split(/\s*[>›|]\s*/);
@@ -336,9 +350,11 @@ function catalogClassification(fields, adapter) {
   const householdConflict=householdEvidence&&(householdEvidence.conflict||(category!=="household"?"Household retailer evidence conflicts with the inferred department; verify product.":""));
   const personalEvidence=personalCareEvidence(fields);
   const personalConflict=personalEvidence&&(personalEvidence.conflict||(!["health / personal care","personal care"].includes(category)?"Personal care evidence conflicts with inferred department; verify product.":""));
+  const sourceConflict=personalCareSourceConflict(fields,adapter,category,catalog_facets);
+  const collectionConflict=adapter==="aldi"&&/^rc-all-personal-care\/?$/i.test(String(fields.collection_context||""))&&!["health / personal care","personal care"].includes(category)?"Product classified outside the personal care collection; verify department.":"";
   const validation=validateProductForm(fields,category,catalog_facets,{dedicatedFrozen:adapter==="aldi"&&isAldiFrozenCollection(fields.collection_context)});
   if(!catalog_facets?.type&&validation.form?.department===category)catalog_facets=validation.form.facets;
-  return { ...fields, catalog_category: category, catalog_facets, meat_classification: category === "meat" ? catalog_facets : null, classification_source:evidence?.source || "department_or_name_inference", classification_review_reason:evidence?.conflict || householdConflict || personalConflict || validation.reason || (!catalog_facets?.type || category==="other" ? "Unrecognized product type; review retailer evidence." : category==="pet" && /^(?:Dog|Cat|Pet) Food$/.test(catalog_facets.type) && !catalog_facets.cut ? "Pet food form is not established; confirm dry, wet, fresh or topper from retailer evidence." : ""), classification_validation:validation.reason?"conflicting":validation.form?"corroborated":"limited_evidence" };
+  return { ...fields, catalog_category: category, catalog_facets, meat_classification: category === "meat" ? catalog_facets : null, classification_source:evidence?.source || "department_or_name_inference", classification_review_reason:sourceConflict || evidence?.conflict || householdConflict || personalConflict || collectionConflict || validation.reason || (!catalog_facets?.type || category==="other" ? "Unrecognized product type; review retailer evidence." : category==="pet" && /^(?:Dog|Cat|Pet) Food$/.test(catalog_facets.type) && !catalog_facets.cut ? "Pet food form is not established; confirm dry, wet, fresh or topper from retailer evidence." : ""), classification_validation:validation.reason?"conflicting":validation.form?"corroborated":"limited_evidence" };
 }
 
 function extractCategory(htmlInput, pageUrl, stores = [], requestedMax = 25, options = {}) {
