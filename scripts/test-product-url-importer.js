@@ -351,6 +351,7 @@ async function main() {
   const festival = analyzePage(fixture("festival-listing.html"), "https://cart.festivalfoods.net/dept/?page=2", stores, {maxProducts:10});
   assert.equal(festival.url_type,"unsupported");
   assert.equal(festival.products.length,0);
+  assert.equal(detectRetailer("https://cart.festivalfoods.net/view/123","Festival Foods",[{id:5,name:"Festival Foods Janesville",city:"Janesville",state:"WI"}]).store_id,null);
   const wiFestival=analyzePage(fixture("festival-listing.html"),"https://shop.festfoods.com/store/festival-foods/collections/produce",stores,{maxProducts:10});
   assert.equal(wiFestival.url_type,"unsupported");
   assert.equal(wiFestival.products.length,0);
